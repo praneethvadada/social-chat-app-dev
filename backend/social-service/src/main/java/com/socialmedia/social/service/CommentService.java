@@ -31,6 +31,7 @@ public class CommentService {
     private final NotificationService notificationService;
     private final FCMService fcmService;
     private final BlockService blockService;
+    private final com.socialmedia.social.client.RestrictionClient restrictionClient;
     
     @Value("${aws.s3.bucket-name}")
     private String bucketName;
@@ -40,6 +41,7 @@ public class CommentService {
 
     @Transactional
     public CommentResponse createComment(CommentRequest request, Long userId) {
+        restrictionClient.assertAllowed(userId, "COMMENTING", "commenting");
         Post post = postRepository.findById(request.getPostId())
                 .orElseThrow(() -> new RuntimeException("Post not found"));
         

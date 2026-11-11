@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '../services/api_service.dart';
+import '../services/moderation_api.dart';
 import '../theme/colors.dart';
 
 /// What a report is about. Names match the backend's Report.TargetType.
-enum ReportTarget { user, post, comment }
+enum ReportTarget { user, post, comment, story, message, group }
 
 /// Backend Report.Reason names with the wording shown to the user.
 const List<(String, String)> _reasons = [
@@ -18,7 +19,7 @@ const List<(String, String)> _reasons = [
   ('OTHER', 'Something else'),
 ];
 
-/// Shows the report flow for a user, post or comment (Play Store UGC policy
+/// Shows the report flow for a user, post, comment, story, chat message or group (Play Store UGC policy
 /// requires in-app reporting of users and content).
 ///
 /// When [blockUserId] is given the sheet also offers to block that user.
@@ -73,6 +74,9 @@ class _ReportSheetState extends State<_ReportSheet> {
         ReportTarget.user => 'Report user',
         ReportTarget.post => 'Report post',
         ReportTarget.comment => 'Report comment',
+        ReportTarget.story => 'Report story',
+        ReportTarget.message => 'Report message',
+        ReportTarget.group => 'Report group',
       };
 
   @override
@@ -90,12 +94,19 @@ class _ReportSheetState extends State<_ReportSheet> {
     });
 
     try {
-      await ApiService.reportContent(
-        targetType: widget.target.name.toUpperCase(),
-        targetId: widget.targetId,
-        reason: reason,
-        details: _detailsController.text,
-      );
+      switch (widget.target) {
+        case ReportTarget.message:
+          await ModerationApi.reportMessage(widget.targetId, reason, _detailsController.text);
+        case ReportTarget.group:
+          await ModerationApi.reportGroup(widget.targetId, reason, _detailsController.text);
+        default:
+          await ApiService.reportContent(
+            targetType: widget.target.name.toUpperCase(),
+            targetId: widget.targetId,
+            reason: reason,
+            details: _detailsController.text,
+          );
+      }
     } catch (e) {
       debugPrint('[Report] failed: $e');
       if (mounted) {

@@ -18,6 +18,7 @@ import '../../models/mobile_storage_status.dart';
 import '../../state/app_state_manager.dart';
 import '../../state/chat_store.dart';
 import '../forgot_password/forgot_password_screen.dart';
+import '../appeals/appeal_screen.dart';
 import '../../services/firebase_messaging_service.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -503,6 +504,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                               );
                             },
                             child: const Text('Forgot Password?'),
+                          ),
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () => Navigator.of(context).push(
+                              MaterialPageRoute(builder: (context) => const AppealScreen()),
+                            ),
+                            child: const Text('Account suspended or banned? Appeal'),
                           ),
                         ),
                         const SizedBox(height: 6),

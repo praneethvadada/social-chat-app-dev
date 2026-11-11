@@ -52,6 +52,7 @@ public class MessageService {
     private final UserLookupClient userLookupClient;
     private final PresenceService presenceService;
     private final ConversationService conversationService;
+    private final com.socialmedia.chats.client.RestrictionClient restrictionClient;
     private final MessageReactionRepository reactionRepository;
     private final ConversationMemberRepository conversationMemberRepository;
 
@@ -63,6 +64,7 @@ public class MessageService {
 
     @Transactional
     public MessageResponse sendMessage(MessageRequest request, Long senderId) {
+        restrictionClient.assertAllowed(senderId, "MESSAGING", "sending messages");
         // Phase 4: idempotent retry - a client that queued this offline (or
         // never got its ack) resends with the SAME clientMessageId. Returning
         // the original row instead of inserting again is what makes that safe;
@@ -193,6 +195,7 @@ public class MessageService {
      */
     @Transactional
     public MessageResponse sendGroupMessage(Long conversationId, Long senderId, GroupMessageRequest request) {
+        restrictionClient.assertAllowed(senderId, "MESSAGING", "sending messages");
         // Phase 4: same idempotent-retry guarantee as the 1:1 path.
         MessageResponse existing = findExistingByClientMessageId(senderId, request.getClientMessageId());
         if (existing != null) {
@@ -527,6 +530,41 @@ public class MessageService {
         } catch (Exception e) {
             System.out.println("[MessageService] ⚠️ update broadcast failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * Moderation removal (admin-service, report-linked). Same effect as delete-for-everyone - content wiped, clients told live -
+     * but deleted_by = 0 marks it as a moderation action so only moderation can restore it. The original content is preserved
+     * in message_reports.snapshot, captured when the message was reported.
+     */
+    @Transactional
+    public boolean moderateRemove(Long messageId) {
+        Message m = messageRepository.findById(messageId).orElseThrow(() -> new IllegalArgumentException("Message not found"));
+        if (Boolean.TRUE.equals(m.getIsDeleted())) return false;
+        m.setIsDeleted(true);
+        m.setDeletedAt(LocalDateTime.now(ZoneId.of("UTC")));
+        m.setDeletedBy(0L);
+        m.setContent("");
+        m.setMediaUrl(null);
+        m.setIsPinned(false);
+        messageRepository.save(m);
+        if (m.getConversationId() != null) broadcastMessageUpdate(m.getConversationId(), messageId, "DELETED");
+        return true;
+    }
+
+    /** Undo of moderateRemove only: a message its sender deleted themselves is never resurrected by this. */
+    @Transactional
+    public boolean moderateRestore(Long messageId, String originalContent, String originalMediaUrl) {
+        Message m = messageRepository.findById(messageId).orElseThrow(() -> new IllegalArgumentException("Message not found"));
+        if (!Boolean.TRUE.equals(m.getIsDeleted()) || !Long.valueOf(0L).equals(m.getDeletedBy())) return false;
+        m.setIsDeleted(false);
+        m.setDeletedAt(null);
+        m.setDeletedBy(null);
+        m.setContent(originalContent == null ? "" : originalContent);
+        m.setMediaUrl(originalMediaUrl);
+        messageRepository.save(m);
+        if (m.getConversationId() != null) broadcastMessageUpdate(m.getConversationId(), messageId, "RESTORED");
+        return true;
     }
 
     private void attachReactions(MessageResponse response,

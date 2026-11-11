@@ -29,7 +29,7 @@ import java.time.LocalDateTime;
 @AllArgsConstructor
 public class Report {
 
-    public enum TargetType { USER, POST, COMMENT }
+    public enum TargetType { USER, POST, COMMENT, STORY }
 
     public enum Reason { SPAM, HARASSMENT, HATE_SPEECH, NUDITY, VIOLENCE, SCAM, IMPERSONATION, OTHER }
 
@@ -42,8 +42,10 @@ public class Report {
     @Column(name = "reporter_id", nullable = false)
     private Long reporterId;
 
+    // VARCHAR, not a native MySQL ENUM: Hibernate would otherwise create an ENUM that ddl-auto=update can never widen
+    // when a new target type (e.g. STORY) is added. See migrations/r2_story_reports.sql for databases created earlier.
     @Enumerated(EnumType.STRING)
-    @Column(name = "target_type", nullable = false, length = 20)
+    @Column(name = "target_type", nullable = false, length = 20, columnDefinition = "VARCHAR(20)")
     private TargetType targetType;
 
     @Column(name = "target_id", nullable = false)

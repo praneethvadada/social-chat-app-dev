@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.SQLRestriction;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import jakarta.persistence.CollectionTable;
@@ -27,6 +28,9 @@ import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "posts")
+// Moderation: hidden/removed content vanishes from EVERY JPA/JPQL query (feeds, profiles, comment lists, findById).
+// Admin reads use native SQL (InternalAdminContentController) and are therefore unaffected.
+@SQLRestriction("moderation_status NOT IN ('HIDDEN', 'REMOVED')")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -46,6 +50,17 @@ public class Post {
         POLL,
         EVENT
     }
+
+    /** VISIBLE, HIDDEN, REMOVED or RESTRICTED. Set only through admin-service (InternalAdminContentController). */
+    @Column(name = "moderation_status", nullable = false, length = 12, columnDefinition = "VARCHAR(12) NOT NULL DEFAULT 'VISIBLE'")
+    private String moderationStatus = "VISIBLE";
+
+    /** Visibility before a RESTRICTED moderation, so restoring puts it back exactly. */
+    @Column(name = "moderation_prev_visibility", length = 20)
+    private String moderationPrevVisibility;
+
+    @Column(name = "moderation_prev_public")
+    private Boolean moderationPrevPublic;
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

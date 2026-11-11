@@ -28,6 +28,10 @@ public class Conversation {
     /** Who is allowed to perform a given group action. */
     public enum PermissionLevel { EVERYONE, ADMINS }
 
+    /** ACTIVE, RESTRICTED (only group admins may send) or SUSPENDED (read-only, no new members). Set by admin-service only. */
+    @Column(name = "moderation_status", nullable = false, length = 12, columnDefinition = "VARCHAR(12) NOT NULL DEFAULT 'ACTIVE'")
+    private String moderationStatus = "ACTIVE";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

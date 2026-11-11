@@ -1,0 +1,18 @@
+[Unit]
+Description=Admin Service (moderation dashboard API)
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+WorkingDirectory=/opt/admin-service
+# Copy backend/deploy/env/admin-service.env.example to /opt/admin-service/env.txt, fill it in, chmod 600.
+EnvironmentFile=/opt/admin-service/env.txt
+ExecStart=/usr/bin/java -Xms256m -Xmx768m -jar /opt/admin-service/admin-service.jar
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

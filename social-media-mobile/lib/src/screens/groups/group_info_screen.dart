@@ -1,3 +1,4 @@
+import '../../components/report_sheet.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -804,6 +805,11 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     ),
                   ],
                   const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.flag_outlined),
+                    title: const Text('Report group'),
+                    onTap: () => showReportSheet(context, target: ReportTarget.group, targetId: widget.group.id),
+                  ),
                   ListTile(
                     leading:
                         const Icon(Icons.exit_to_app, color: AppColors.danger),

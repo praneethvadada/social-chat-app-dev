@@ -64,6 +64,7 @@ class AuthServiceTest {
                 emailService, passwordResetTokenRepository, socialServiceClient, otpService,
                 phoneOtpService, phoneNumberValidator, identifierResolver, deviceSessionService,
                 activeWebSessionService, twoFactorAuthService, securityEventService);
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "userRestrictionService", org.mockito.Mockito.mock(UserRestrictionService.class));
         // storeRefreshToken() defensively swallows Redis errors; leaving
         // opsForValue() unstubbed (returns null) exercises that same path
         // real local/dev traffic takes today, matching production behavior.

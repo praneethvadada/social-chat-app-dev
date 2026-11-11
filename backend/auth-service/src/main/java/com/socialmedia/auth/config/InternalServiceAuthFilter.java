@@ -49,7 +49,8 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
 
     private static final List<String> INTERNAL_PATH_PATTERNS = List.of(
             "/users/**",
-            "/internal/sessions/**"
+            "/internal/sessions/**",
+            "/internal/admin/**"
     );
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();

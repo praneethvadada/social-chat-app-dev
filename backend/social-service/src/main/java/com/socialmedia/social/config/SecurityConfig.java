@@ -29,7 +29,7 @@ public class SecurityConfig {
                                 "/swagger-ui/**", "/api-docs/**", "/swagger-ui.html",
                                 "/profiles/create", "/files/**", "/social/files/**", "/error",
                                 "/blocks/internal/**", "/profiles/internal/**",
-                                "/push/internal/**").permitAll()  // internal service-to-service calls (chats-service / auth-service)
+                                "/push/internal/**", "/internal/admin/**").permitAll()  // internal service-to-service calls (chats-service / auth-service)
                 .anyRequest().authenticated()
             )
             .exceptionHandling(ex -> ex

@@ -39,6 +39,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider tokenProvider;
     private final RedisTemplate<String, Object> redisTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private UserRestrictionService userRestrictionService;
     private final EmailService emailService;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final SocialServiceClient socialServiceClient;
@@ -462,6 +465,8 @@ public class AuthService {
      * (i.e., this is a same-device re-login, which was never a conflict).
      */
     private AuthResponse finishLogin(User user, com.socialmedia.auth.dto.DeviceInfoRequest deviceInfo, String ipAddress) {
+        // Moderation: every login path (password, 2FA, web-session confirm) funnels through here.
+        userRestrictionService.assertCanLogin(user.getId());
         var device = deviceSessionService.registerDevice(user.getId(), deviceInfo);
         var session = device == null ? null : deviceSessionService.createSession(user.getId(), device.getId(), ipAddress);
         String sessionToken = session == null ? null : session.getSessionToken();
@@ -564,6 +569,7 @@ public class AuthService {
 
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new RuntimeException("User not found"));
+        userRestrictionService.assertCanLogin(userId);
 
         // Not currently called by the client (it only ever uses the access
         // token — see the architecture plan's Q4 discussion), so there's no

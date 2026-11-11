@@ -26,7 +26,7 @@ public class SecurityConfig {
                 .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/health", "/actuator/**", "/ws/**",
-                                "/internal/relay/**",  // service-to-service notification relay (from posts)
+                                "/internal/relay/**", "/internal/admin/**",  // service-to-service notification relay (from posts)
                                 "/swagger-ui/**", "/api-docs/**", "/swagger-ui.html",
                                 "/profiles/create", "/files/**", "/social/files/**", "/error").permitAll()
                 .anyRequest().authenticated()

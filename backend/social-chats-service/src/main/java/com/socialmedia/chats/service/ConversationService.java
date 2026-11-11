@@ -54,6 +54,7 @@ public class ConversationService {
     private final GroupInviteRepository groupInviteRepository;
     private final GroupJoinRequestRepository joinRequestRepository;
     private final org.springframework.messaging.simp.SimpMessagingTemplate messagingTemplate;
+    private final com.socialmedia.chats.client.RestrictionClient restrictionClient;
 
     /**
      * Find the DIRECT conversation for a user pair, creating it (plus both
@@ -111,6 +112,7 @@ public class ConversationService {
      */
     @Transactional
     public GroupSummary createGroup(Long creatorId, CreateGroupRequest request) {
+        restrictionClient.assertAllowed(creatorId, "GROUP_CREATION", "creating groups");
         Conversation group = new Conversation();
         group.setType(Conversation.Type.GROUP);
         group.setName(request.getName().trim());
@@ -456,10 +458,19 @@ public class ConversationService {
     @Transactional(readOnly = true)
     public void requirePermission(Long conversationId, Long userId, GroupAction action) {
         ConversationMember me = requireMember(conversationId, userId);
-        if (me.getRole() != ConversationMember.Role.MEMBER) return; // owner/admin
 
         Conversation c = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> new NotAMemberException("Conversation not found"));
+
+        // Moderation overrides the group's own settings, and applies to owners/admins too (except RESTRICTED sending).
+        String mod = c.getModerationStatus();
+        if ("SUSPENDED".equals(mod) && (action == GroupAction.SEND || action == GroupAction.ADD_MEMBERS)) {
+            throw new NotPermittedException("This group has been suspended by moderators");
+        }
+        if ("RESTRICTED".equals(mod) && action == GroupAction.SEND && me.getRole() == ConversationMember.Role.MEMBER) {
+            throw new NotPermittedException("This group is restricted by moderators: only admins can send messages");
+        }
+        if (me.getRole() != ConversationMember.Role.MEMBER) return; // owner/admin
 
         Conversation.PermissionLevel level = switch (action) {
             case SEND -> c.getWhoCanSend();

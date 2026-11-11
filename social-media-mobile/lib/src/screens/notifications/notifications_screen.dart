@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/notification_item.dart';
+import '../../utils/moderation_notice.dart';
+import '../appeals/appeal_screen.dart';
 import '../../utils/timestamp_parser.dart';
 import '../../components/segment_tabs.dart';
 import '../../components/notification_card.dart';
@@ -86,6 +88,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       case 'follow_request_accepted':
         type = NotificationType.follow_request_accepted;
         break;
+      case 'moderation':
+        type = NotificationType.moderation;
+        break;
       default:
         type = NotificationType.like;
     }
@@ -134,6 +139,17 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
             i.type == NotificationType.follow_request_received ||
             i.type == NotificationType.follow_request_accepted)
         .toList();
+  }
+
+  /// Moderation notices: appealable decisions open the appeal form; a request for more
+  /// information opens the reply form; everything else just stays readable in the list.
+  void _openModerationNotice(NotificationItem item) {
+    final n = ModerationNotice.parse(item.message);
+    if (n.canAppeal) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => AppealScreen(actionId: n.reference)));
+    } else if (n.needsReply) {
+      Navigator.push(context, MaterialPageRoute(builder: (_) => AppealScreen(replyToAppealId: n.reference)));
+    }
   }
 
   void _dismissItem(NotificationItem item) {
@@ -293,7 +309,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                                       GestureDetector(
                                         onTap: () async {
                                           // Navigation logic based on notification type
-                                          if ((item.type == NotificationType.follow ||
+                                          if (item.type == NotificationType.moderation) {
+                                            _openModerationNotice(item);
+                                          } else if ((item.type == NotificationType.follow ||
                                                   item.type ==
                                                       NotificationType
                                                           .follow_request_received ||

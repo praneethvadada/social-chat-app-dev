@@ -43,7 +43,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 // session takeover, remote device logout) must stop working here
                 // too, not just at auth-service/chats-service.
                 if (sessionToken != null && !sessionStatusClient.isActive(sessionToken)) {
-                    System.out.println("[JWT FILTER] Session revoked, refusing to authenticate: " + sessionToken);
+                    System.out.println("[JWT FILTER] Session revoked, refusing to authenticate: " + LogSafe.mask(sessionToken));
                     filterChain.doFilter(request, response);
                     return;
                 }

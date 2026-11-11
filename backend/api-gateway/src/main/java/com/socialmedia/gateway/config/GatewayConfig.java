@@ -19,6 +19,9 @@ public class GatewayConfig {
     @Value("${CHATS_SERVICE_URL:http://localhost:8083}")
     private String chatsServiceUrl;
 
+    @Value("${ADMIN_SERVICE_URL:http://localhost:8084}")
+    private String adminServiceUrl;
+
     @Bean
     public RouteLocator customRouteLocator(RouteLocatorBuilder builder) {
         return builder.routes()
@@ -29,6 +32,13 @@ public class GatewayConfig {
             // while the general route below needs stripPrefix(2) (drop "/auth"
             // too). Must be declared BEFORE the general /api/auth/** route, same
             // pattern as the chats-messages/chats-conversations routes below.
+            // Admin panel API -> admin-service (context path /api/admin, so no prefix stripping).
+            // Must NOT be proxied with the generic retry filter: admin writes are not idempotent.
+            .route("admin-service", r -> r
+                .path("/api/admin/**")
+                .filters(f -> f.addRequestHeader("X-Gateway-Source", "api-gateway"))
+                .uri(adminServiceUrl))
+
             .route("auth-service-phone", r -> r
                 .path("/api/auth/phone/**")
                 .filters(f -> f

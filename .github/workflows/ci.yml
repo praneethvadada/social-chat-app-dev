@@ -1,0 +1,35 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21', cache: maven }
+      - name: Test admin-service, auth-service, gateway
+        working-directory: backend
+        run: mvn -B -pl admin-service,auth-service,api-gateway test
+  admin-frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: npm, cache-dependency-path: social-media-admin/frontend/package-lock.json }
+      - working-directory: social-media-admin/frontend
+        run: |
+          npm ci
+          npm test --if-present -- --run
+          npm run build
+  mobile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - working-directory: social-media-mobile
+        run: |
+          flutter pub get
+          flutter test test/moderation_notice_test.dart test/friendly_error_test.dart

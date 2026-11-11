@@ -44,7 +44,7 @@ public class WebSocketSecurityInterceptor implements ChannelInterceptor {
                     System.out.println("[WebSocketSecurityInterceptor] 📊 All native headers: " + allHeaders.keySet());
                     if (allHeaders.containsKey("authorization")) {
                         authHeaders = allHeaders.get("authorization");
-                        System.out.println("[WebSocketSecurityInterceptor] ✅ Found 'authorization' (lowercase): " + authHeaders);
+                        System.out.println("[WebSocketSecurityInterceptor] ✅ Found 'authorization' (lowercase) header (value not logged)");
                     }
                 }
                 

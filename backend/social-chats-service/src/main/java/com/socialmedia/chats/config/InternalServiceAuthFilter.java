@@ -30,7 +30,8 @@ public class InternalServiceAuthFilter extends OncePerRequestFilter {
     private static final String HEADER = "X-Internal-Secret";
 
     private static final List<String> INTERNAL_PATH_PATTERNS = List.of(
-            "/internal/relay/**"
+            "/internal/relay/**",
+            "/internal/admin/**"
     );
 
     private final AntPathMatcher pathMatcher = new AntPathMatcher();

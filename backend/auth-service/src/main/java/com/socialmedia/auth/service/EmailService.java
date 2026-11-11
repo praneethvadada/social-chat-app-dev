@@ -31,6 +31,10 @@ public class EmailService {
     @Value("${app.mail.enabled:false}")
     private boolean mailEnabled;
 
+    /** Dev convenience only: print OTP codes to the console when mail is disabled. Off unless app.dev.log-otp=true. */
+    @org.springframework.beans.factory.annotation.Value("${app.dev.log-otp:false}")
+    private boolean devLogOtp;
+
     public EmailService(JavaMailSender mailSender) {
         this.mailSender = mailSender;
     }
@@ -219,14 +223,11 @@ public class EmailService {
     @Async
     public void sendOtpEmail(String toEmail, String otp) {
         if (!mailEnabled) {
-            log.warn("⚠️ EMAIL DISABLED - OTP would be sent to {}: {}", toEmail, otp);
-            System.out.println("\n" + "=".repeat(60));
-            System.out.println("⚠️  EMAIL SERVICE DISABLED");
-            System.out.println("=".repeat(60));
-            System.out.println("OTP for " + toEmail + ": " + otp);
-            System.out.println("To enable email, set: app.mail.enabled=true");
-            System.out.println("And configure SMTP settings in application.properties");
-            System.out.println("=".repeat(60) + "\n");
+            if (!devLogOtp) { // production safety: an OTP in a log file is an account takeover waiting to happen
+                log.warn("Email is disabled, so the OTP for {} was not sent (and is not logged).", toEmail);
+                return;
+            }
+            log.warn("DEV MODE (app.dev.log-otp=true): OTP for {} is {}", toEmail, otp);
             return;
         }
         try {

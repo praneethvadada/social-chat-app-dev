@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:fluttertoast/fluttertoast.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../components/report_sheet.dart';
 import '../../models/status.dart';
 import '../../services/api_service.dart';
 import '../../services/status_api.dart';
@@ -460,6 +461,16 @@ class _StatusViewerScreenState extends State<StatusViewerScreen>
                             icon: const Icon(Icons.delete_outline,
                                 color: Colors.white),
                             onPressed: _deleteStatus,
+                          ),
+                        if (!_isMine)
+                          IconButton(
+                            tooltip: 'Report',
+                            icon: const Icon(Icons.flag_outlined, color: Colors.white),
+                            onPressed: () async {
+                              _pause();
+                              await showReportSheet(context, target: ReportTarget.story, targetId: _status.id);
+                              if (mounted) _resume();
+                            },
                           ),
                         IconButton(
                           icon: const Icon(Icons.close, color: Colors.white),

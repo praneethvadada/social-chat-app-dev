@@ -4,8 +4,22 @@
     {
       "name": "social-media-mobile-web",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd social-media-mobile && flutter run -d chrome --web-port 5173"],
+      "runtimeArgs": [
+        "-c",
+        "cd social-media-mobile && flutter run -d chrome --web-port 5173"
+      ],
       "port": 5173
+    },
+    {
+      "name": "social-media-admin",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "social-media-admin/frontend",
+        "run",
+        "dev"
+      ],
+      "port": 5174
     }
   ]
 }

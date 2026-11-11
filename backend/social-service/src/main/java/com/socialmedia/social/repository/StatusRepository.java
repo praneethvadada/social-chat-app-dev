@@ -32,8 +32,8 @@ public interface StatusRepository extends JpaRepository<Status, Long> {
     List<Status> findExpiredByUser(@Param("userId") Long userId,
                                    @Param("now") LocalDateTime now);
 
-    /** Hard-delete rows that expired a while ago (housekeeping only). */
+    /** Hard-delete rows that expired a while ago (housekeeping only). Reported stories are kept as evidence. */
     @Modifying
-    @Query("DELETE FROM Status s WHERE s.expiresAt < :cutoff")
-    int deleteExpiredBefore(@Param("cutoff") LocalDateTime cutoff);
+    @Query("DELETE FROM Status s WHERE s.expiresAt < :cutoff AND s.id NOT IN (SELECT r.targetId FROM Report r WHERE r.targetType = :storyType)")
+    int deleteExpiredBefore(@Param("cutoff") LocalDateTime cutoff, @Param("storyType") com.socialmedia.social.entity.Report.TargetType storyType);
 }

@@ -1,5 +1,7 @@
 package com.socialmedia.social.client;
 
+import com.socialmedia.social.config.LogSafe;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -59,7 +61,7 @@ public class SessionStatusClient {
             cache.put(sessionToken, new Cached(active, System.currentTimeMillis() + TTL_MS));
             return active;
         } catch (Exception e) {
-            log.warn("[SessionStatus] Failed to check session {}: {}", sessionToken, e.getMessage());
+            log.warn("[SessionStatus] Failed to check session {}: {}", LogSafe.mask(sessionToken), e.getMessage());
             return true;
         }
     }

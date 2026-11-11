@@ -18,6 +18,7 @@ import '../../services/group_api.dart';
 import '../../services/media_service.dart';
 import '../../services/group_call_signaling_service.dart';
 import '../../services/call_api.dart';
+import '../../components/report_sheet.dart';
 import '../../components/squircle_avatar.dart';
 import 'group_info_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
@@ -678,6 +679,15 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                 onTap: () {
                   Navigator.pop(sheet);
                   _showReactions(msg);
+                },
+              ),
+            if (!mine)
+              ListTile(
+                leading: const Icon(Icons.flag_outlined),
+                title: const Text('Report message'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  showReportSheet(context, target: ReportTarget.message, targetId: msg.id);
                 },
               ),
             // Pin is a moderation action (admins only in G4).

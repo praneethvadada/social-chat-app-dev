@@ -1,4 +1,4 @@
-enum NotificationType { like, mention, follow, comment, reply, follow_request_received, follow_request_accepted }
+enum NotificationType { like, mention, follow, comment, reply, follow_request_received, follow_request_accepted, moderation }
 
 class NotificationItem {
   final String id;

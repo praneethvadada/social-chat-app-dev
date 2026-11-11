@@ -25,6 +25,7 @@ public class ReportService {
     private final PostRepository postRepository;
     private final CommentRepository commentRepository;
     private final UserProfileRepository userProfileRepository;
+    private final com.socialmedia.social.repository.StatusRepository statusRepository;
 
     /**
      * Files a report. Reporting the same target twice is not an error: the
@@ -79,6 +80,10 @@ public class ReportService {
             }
             case POST -> postRepository.findById(targetId)
                     .orElseThrow(() -> new NoSuchElementException("Post not found"))
+                    .getUserId();
+            case STORY -> statusRepository.findById(targetId)
+                    .filter(st -> !Boolean.TRUE.equals(st.getIsDeleted()))
+                    .orElseThrow(() -> new NoSuchElementException("Story not found"))
                     .getUserId();
             case COMMENT -> commentRepository.findById(targetId)
                     .orElseThrow(() -> new NoSuchElementException("Comment not found"))

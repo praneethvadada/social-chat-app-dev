@@ -64,7 +64,8 @@ public class SecurityConfig {
                         "/users/*/fcm-token", "/users/*/username",  // Internal service-to-service calls
                         "/users/*/summary", "/users/summaries",     // Internal profile lookups (chats-service)
                         "/users/*/identity",                       // Internal identity write (social-service)
-                        "/internal/sessions/*/status",              // Internal session revocation check (chats-service, Phase 5)
+                        "/appeals", "/appeals/**", "/api/auth/appeals", "/api/auth/appeals/**", // credentials verified in-controller (banned users cannot hold a token)
+                        "/internal/sessions/*/status", "/internal/admin/**",              // Internal session revocation check (chats-service, Phase 5)
                         // Phone OTP endpoints are path-shared between the unauthenticated
                         // PHONE_SIGNUP purpose and the authenticated PHONE_VERIFICATION
                         // ("link phone to my existing account") purpose — Spring Security

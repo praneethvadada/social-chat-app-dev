@@ -1,6 +1,8 @@
 package com.socialmedia.social.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.SQLRestriction;
+import jakarta.persistence.Column;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -16,6 +18,8 @@ import java.time.ZoneId;
  */
 @Entity
 @Table(name = "statuses")
+// Moderation: removed stories vanish from every JPA query; admin reads use native SQL.
+@SQLRestriction("moderation_status <> 'REMOVED'")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
@@ -31,6 +35,10 @@ public class Status {
 
     /** Max simultaneously-active statuses one user may have. */
     public static final int MAX_ACTIVE_PER_USER = 30;
+
+    /** VISIBLE or REMOVED. Set only through admin-service (InternalAdminContentController). */
+    @Column(name = "moderation_status", nullable = false, length = 12, columnDefinition = "VARCHAR(12) NOT NULL DEFAULT 'VISIBLE'")
+    private String moderationStatus = "VISIBLE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

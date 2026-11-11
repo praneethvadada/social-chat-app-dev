@@ -65,6 +65,7 @@ class AuthServiceTwoFactorLoginTest {
                 emailService, passwordResetTokenRepository, socialServiceClient, otpService,
                 phoneOtpService, phoneNumberValidator, identifierResolver, deviceSessionService,
                 activeWebSessionService, twoFactorAuthService, securityEventService);
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "userRestrictionService", org.mockito.Mockito.mock(UserRestrictionService.class));
     }
 
     private User twoFactorEnabledUser() {

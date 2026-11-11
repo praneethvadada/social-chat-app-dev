@@ -31,7 +31,7 @@ public class StatusCleanupScheduler {
     @Transactional
     public void purgeExpired() {
         LocalDateTime cutoff = LocalDateTime.now(ZoneId.of("UTC")).minusHours(GRACE_HOURS);
-        int removed = statusRepository.deleteExpiredBefore(cutoff);
+        int removed = statusRepository.deleteExpiredBefore(cutoff, com.socialmedia.social.entity.Report.TargetType.STORY);
         if (removed > 0) {
             log.info("[Status] Purged {} status(es) expired before {}", removed, cutoff);
         }

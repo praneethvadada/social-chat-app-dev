@@ -115,7 +115,7 @@ public class MessageController {
             System.out.println("\n[MessageController] ===== WEBSOCKET MESSAGE RECEIVED =====");
             if (request != null) {
                 System.out.println("[MessageController] Request receiverId: " + request.getReceiverId());
-                System.out.println("[MessageController] Request content: " + request.getContent());
+                System.out.println("[MessageController] Request content: " + (request.getContent() == null ? 0 : request.getContent().length()) + " chars (text is never logged)");
                 System.out.println("[MessageController] Request mediaUrl: " + request.getMediaUrl());
                 System.out.println("[MessageController] Request clientMessageId: " + request.getClientMessageId());
             } else {

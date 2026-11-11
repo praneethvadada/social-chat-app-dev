@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../config/api_config.dart';
 import '../models/notification_item.dart';
+import '../utils/moderation_notice.dart';
 import '../services/api_service.dart';
 import '../utils/time_utils.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
@@ -65,6 +66,8 @@ class _NotificationCardState extends State<NotificationCard> {
         return Icons.person_add;
       case NotificationType.follow_request_accepted:
         return Icons.check_circle;
+      case NotificationType.moderation:
+        return Icons.shield_outlined;
     }
   }
 
@@ -72,6 +75,8 @@ class _NotificationCardState extends State<NotificationCard> {
     switch (t) {
       case NotificationType.like:
         return AppColors.danger;
+      case NotificationType.moderation:
+        return AppColors.gold;
       case NotificationType.follow:
       case NotificationType.follow_request_received:
       case NotificationType.follow_request_accepted:
@@ -79,6 +84,26 @@ class _NotificationCardState extends State<NotificationCard> {
       default:
         return AppColors.primary;
     }
+  }
+
+  /// Moderation notices: bold title, then the full explanation (never truncated: it says what to do next).
+  Widget _moderationText(ThemeData theme, NotificationItem item) {
+    final n = ModerationNotice.parse(item.message);
+    final style = TextStyle(color: theme.textTheme.bodyMedium?.color, fontSize: 13.5);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(n.title, style: style.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 2),
+        Text(n.body, style: style),
+        if (n.canAppeal || n.needsReply)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(n.needsReply ? 'Tap to reply' : 'Tap to appeal',
+                style: TextStyle(color: AppColors.primary, fontSize: 12.5, fontWeight: FontWeight.w700)),
+          ),
+      ],
+    );
   }
 
   String _getInitials(String name) {
@@ -114,7 +139,9 @@ class _NotificationCardState extends State<NotificationCard> {
                 radius: 22,
                 backgroundColor: theme.colorScheme.primary,
                 backgroundImage: resolvedPic != null ? NetworkImage(resolvedPic) : null,
-                child: resolvedPic == null
+                child: item.type == NotificationType.moderation
+                    ? const Icon(Icons.shield_outlined, color: Colors.white)
+                    : resolvedPic == null
                     ? Text(_getInitials(item.actorName),
                         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700))
                     : null,
@@ -139,19 +166,22 @@ class _NotificationCardState extends State<NotificationCard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                          text: item.actorName,
-                          style: const TextStyle(fontWeight: FontWeight.w700)),
-                      TextSpan(text: ' ${item.message}'),
-                    ],
-                    style: TextStyle(color: theme.textTheme.bodyMedium?.color, fontSize: 13.5),
+                if (item.type == NotificationType.moderation)
+                  _moderationText(theme, item)
+                else
+                  Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                            text: item.actorName,
+                            style: const TextStyle(fontWeight: FontWeight.w700)),
+                        TextSpan(text: ' ${item.message}'),
+                      ],
+                      style: TextStyle(color: theme.textTheme.bodyMedium?.color, fontSize: 13.5),
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
                 const SizedBox(height: 4),
                 TimeAgoWidget(timestamp: item.time, style: TextStyle(color: AppColors.mutedSolid, fontSize: 12)),
               ],

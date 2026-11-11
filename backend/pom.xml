@@ -15,6 +15,7 @@
         <module>auth-service</module>
         <module>social-service</module>
         <module>social-chats-service</module>
+        <module>admin-service</module>
     </modules>
 
     <parent>
@@ -64,6 +65,18 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+            <!-- application-local.properties holds developer-only values (and is auto-imported by every service). It must never be
+                 packaged: a production jar that contained it would silently fall back to dev secrets when an env variable is missing. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>application-local.properties</exclude>
+                        <exclude>application-local.properties.example</exclude>
+                    </excludes>
+                </configuration>
             </plugin>
         </plugins>
     </build>

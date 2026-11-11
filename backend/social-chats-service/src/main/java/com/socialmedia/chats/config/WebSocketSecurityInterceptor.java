@@ -46,7 +46,7 @@ public class WebSocketSecurityInterceptor implements ChannelInterceptor {
                     System.out.println("[WebSocketSecurityInterceptor] 📊 All native headers: " + allHeaders.keySet());
                     if (allHeaders.containsKey("authorization")) {
                         authHeaders = allHeaders.get("authorization");
-                        System.out.println("[WebSocketSecurityInterceptor] ✅ Found 'authorization' (lowercase): " + authHeaders);
+                        System.out.println("[WebSocketSecurityInterceptor] ✅ Found 'authorization' (lowercase) header (value not logged)");
                     }
                 }
                 
@@ -76,8 +76,8 @@ public class WebSocketSecurityInterceptor implements ChannelInterceptor {
                     // logout) — no point completing a connection that every
                     // subsequent frame would then reject anyway.
                     if (sessionToken != null && !sessionStatusClient.isActive(sessionToken)) {
-                        System.out.println("[WebSocketSecurityInterceptor] ❌ Session revoked, refusing CONNECT: " + sessionToken);
-                        log.warn("[WS] CONNECT refused — session revoked, sid={}", sessionToken);
+                        System.out.println("[WebSocketSecurityInterceptor] ❌ Session revoked, refusing CONNECT: " + LogSafe.mask(sessionToken));
+                        log.warn("[WS] CONNECT refused — session revoked, sid={}", LogSafe.mask(sessionToken));
                         throw new org.springframework.messaging.MessagingException("Session revoked");
                     }
 
@@ -127,8 +127,8 @@ public class WebSocketSecurityInterceptor implements ChannelInterceptor {
             // instead of only on the next reconnect.
             Object sid = accessor.getSessionAttributes().get("sid");
             if (sid instanceof String sessionToken && !sessionStatusClient.isActive(sessionToken)) {
-                System.out.println("[WebSocketSecurityInterceptor] ❌ Session revoked mid-connection, rejecting frame: " + sessionToken);
-                log.warn("[WS] Frame rejected — session revoked, sid={}", sessionToken);
+                System.out.println("[WebSocketSecurityInterceptor] ❌ Session revoked mid-connection, rejecting frame: " + LogSafe.mask(sessionToken));
+                log.warn("[WS] Frame rejected — session revoked, sid={}", LogSafe.mask(sessionToken));
                 throw new org.springframework.messaging.MessagingException("Session revoked");
             }
         }

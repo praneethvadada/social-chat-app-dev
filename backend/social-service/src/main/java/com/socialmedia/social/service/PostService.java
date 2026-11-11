@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class PostService {
+    private final com.socialmedia.social.client.RestrictionClient restrictionClient;
 
     private final PostRepository postRepository;
     private final LikeRepository likeRepository;
@@ -57,6 +58,7 @@ public class PostService {
 
     @Transactional
     public PostResponse createPost(PostRequest request, Long userId) {
+        restrictionClient.assertAllowed(userId, "POSTING", "posting");
         System.out.println("[CREATE POST DEBUG] Received request - visibility: " + request.getVisibility() + ", isPublic: " + request.getIsPublic());
         
         Post post = new Post();

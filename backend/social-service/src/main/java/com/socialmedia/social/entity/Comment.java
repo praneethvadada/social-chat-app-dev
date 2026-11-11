@@ -3,6 +3,7 @@ package com.socialmedia.social.entity;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 
+import org.hibernate.annotations.SQLRestriction;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -17,10 +18,17 @@ import lombok.NoArgsConstructor;
 
 @Entity
 @Table(name = "comments")
+// Moderation: hidden/removed content vanishes from EVERY JPA/JPQL query (feeds, profiles, comment lists, findById).
+// Admin reads use native SQL (InternalAdminContentController) and are therefore unaffected.
+@SQLRestriction("moderation_status NOT IN ('HIDDEN', 'REMOVED')")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
 public class Comment {
+
+    /** VISIBLE, HIDDEN, REMOVED or RESTRICTED. Set only through admin-service (InternalAdminContentController). */
+    @Column(name = "moderation_status", nullable = false, length = 12, columnDefinition = "VARCHAR(12) NOT NULL DEFAULT 'VISIBLE'")
+    private String moderationStatus = "VISIBLE";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
