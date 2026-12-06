@@ -14,8 +14,13 @@ import jakarta.servlet.http.HttpServletRequest;
 @Configuration
 public class FeignConfig implements RequestInterceptor {
 
+    // Our own services only (the only Feign client targets http://localhost:8082): proves the call is service-to-service.
+    @org.springframework.beans.factory.annotation.Value("${internal.service.secret}")
+    private String internalServiceSecret;
+
     @Override
     public void apply(RequestTemplate template) {
+        template.header("X-Internal-Secret", internalServiceSecret);
         // 🔴 FIX: Extract JWT from the current HTTP request and forward it to Feign calls
         try {
             ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();

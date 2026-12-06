@@ -244,7 +244,14 @@ public class UserProfileController {
         @ApiResponse(responseCode = "204", description = "Profile deleted successfully"),
         @ApiResponse(responseCode = "404", description = "Profile not found")
     })
-    public ResponseEntity<Void> deleteUserProfile(@PathVariable Long userId) {
+    public ResponseEntity<Void> deleteUserProfile(
+            @PathVariable Long userId,
+            @Parameter(hidden = true) @RequestAttribute("userId") Long callerId) {
+        // Only the account owner (auth-service forwards the owner's own token during account deletion)
+        // may delete a profile: without this check any logged-in user could wipe another user's posts.
+        if (!userId.equals(callerId)) {
+            return ResponseEntity.status(403).build();
+        }
         userProfileService.deleteUserProfile(userId);
         return ResponseEntity.noContent().build();
     }

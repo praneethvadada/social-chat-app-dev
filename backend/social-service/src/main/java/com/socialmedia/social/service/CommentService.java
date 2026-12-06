@@ -58,8 +58,7 @@ public class CommentService {
         
         Comment savedComment = commentRepository.save(comment);
         
-        post.setCommentsCount(post.getCommentsCount() + 1);
-        postRepository.save(post);
+        postRepository.adjustCommentsCount(post.getId(), 1);
 
         // notify post author that someone commented or replied
         Long postAuthorId = post.getUserId();
@@ -104,11 +103,18 @@ public class CommentService {
         
         Post post = postRepository.findById(comment.getPostId())
                 .orElseThrow(() -> new RuntimeException("Post not found"));
-        post.setCommentsCount(post.getCommentsCount() - 1);
-        postRepository.save(post);
-        
+
+        // Deleting a comment also removes its replies (and their likes) so none are left orphaned,
+        // and the post's count drops by everything that was actually removed.
+        List<Comment> replies = commentRepository.findByParentCommentIdOrderByCreatedAtAsc(commentId);
+        for (Comment reply : replies) {
+            likeRepository.deleteByTargetTypeAndTargetId(LikeTargetType.COMMENT, reply.getId());
+            commentRepository.delete(reply);
+        }
+        postRepository.adjustCommentsCount(post.getId(), -(1 + replies.size()));
+
         likeRepository.deleteByTargetTypeAndTargetId(LikeTargetType.COMMENT, commentId);
-        
+
         commentRepository.delete(comment);
     }
 

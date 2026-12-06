@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:country_code_picker/country_code_picker.dart';
 import '../theme/colors.dart';
 
+/// Phone sign-up / phone login is switched off until SMS (DLT) approval is done.
+/// Set to true to bring back the Phone tabs and the country picker.
+const bool kPhoneAuthEnabled = false;
+
 /// Phone-number input: a country-code flag picker + a digits-only field,
 /// combined into the full E.164 number the backend expects (e.g.
 /// "+919876543210"). Previously the app just had a plain text field where
@@ -33,11 +37,16 @@ class PhoneNumberField extends StatefulWidget {
   final String hintText;
   final ValueChanged<bool>? onValidityChanged;
 
+  /// Phone sign-up and phone linking are limited to India (+91) on the server, so by default the
+  /// country code is fixed and cannot be changed. Pass false only for a screen that must accept other countries.
+  final bool indiaOnly;
+
   const PhoneNumberField({
     super.key,
     required this.controller,
     this.hintText = 'Phone number',
     this.onValidityChanged,
+    this.indiaOnly = true,
   });
 
   @override
@@ -128,7 +137,13 @@ class _PhoneNumberFieldState extends State<PhoneNumberField> {
               hintText: widget.hintText,
               hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(color: themed.mutedSolid),
               prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
-              prefixIcon: Padding(
+              prefixIcon: widget.indiaOnly
+                  ? Padding(
+                      padding: const EdgeInsets.only(left: 14, right: 8),
+                      child: Text('\u{1F1EE}\u{1F1F3} +91',
+                          style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: themed.text, fontWeight: FontWeight.w600)),
+                    )
+                  : Padding(
                 padding: const EdgeInsets.only(left: 8, right: 4),
                 child: CountryCodePicker(
                   onInit: (country) {

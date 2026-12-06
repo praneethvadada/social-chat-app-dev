@@ -19,10 +19,28 @@ import java.util.Map;
 @Tag(name = "OTP Verification", description = "OTP generation, verification and resend endpoints")
 public class OtpController {
     
+    private static final int MAX_OTP_EMAILS_PER_ADDRESS_PER_HOUR = 5;
+
     private final OtpService otpService;
-    
-    public OtpController(OtpService otpService) {
+    private final com.socialmedia.auth.security.IpRateLimiter rateLimiter;
+
+    public OtpController(OtpService otpService, com.socialmedia.auth.security.IpRateLimiter rateLimiter) {
         this.otpService = otpService;
+        this.rateLimiter = rateLimiter;
+    }
+
+    /** Stops OTP-email flooding: a cap per address and a cap per client IP. Returns a 429 body when over the limit, else null. */
+    private ResponseEntity<?> otpThrottle(String email, jakarta.servlet.http.HttpServletRequest http) {
+        String ip = http.getHeader("X-Forwarded-For");
+        ip = (ip == null || ip.isBlank()) ? http.getRemoteAddr() : ip.split(",")[0].trim();
+        String addr = email == null ? "" : email.trim().toLowerCase();
+        if (!rateLimiter.allow("otp-email:" + addr, MAX_OTP_EMAILS_PER_ADDRESS_PER_HOUR) || !rateLimiter.allow("otp-ip:" + ip)) {
+            Map<String, Object> error = new HashMap<>();
+            error.put("success", false);
+            error.put("message", "Too many code requests. Please try again later.");
+            return ResponseEntity.status(429).body(error);
+        }
+        return null;
     }
     
     @Operation(summary = "Send OTP to email", description = "Generate and send a 4-digit OTP to the provided email address")
@@ -31,7 +49,9 @@ public class OtpController {
         @ApiResponse(responseCode = "400", description = "Invalid email address")
     })
     @PostMapping("/send-otp")
-    public ResponseEntity<?> sendOtp(@Valid @RequestBody OtpRequest request) {
+    public ResponseEntity<?> sendOtp(@Valid @RequestBody OtpRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        ResponseEntity<?> throttled = otpThrottle(request.getEmail(), http);
+        if (throttled != null) return throttled;
         try {
             System.out.println("[OTP] Received send-otp request for email: " + request.getEmail());
             otpService.sendOtp(request.getEmail(), Purpose.EMAIL_VERIFICATION);
@@ -84,7 +104,9 @@ public class OtpController {
         @ApiResponse(responseCode = "400", description = "Max resend attempts exceeded or no OTP request found")
     })
     @PostMapping("/resend-otp")
-    public ResponseEntity<?> resendOtp(@Valid @RequestBody OtpRequest request) {
+    public ResponseEntity<?> resendOtp(@Valid @RequestBody OtpRequest request, jakarta.servlet.http.HttpServletRequest http) {
+        ResponseEntity<?> throttled = otpThrottle(request.getEmail(), http);
+        if (throttled != null) return throttled;
         try {
             otpService.resendOtp(request.getEmail(), Purpose.EMAIL_VERIFICATION);
             Map<String, Object> response = new HashMap<>();

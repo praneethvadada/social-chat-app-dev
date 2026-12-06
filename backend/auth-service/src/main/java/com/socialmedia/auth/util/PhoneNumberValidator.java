@@ -54,6 +54,20 @@ public class PhoneNumberValidator {
         return tryNormalize(rawPhoneNumber) != null;
     }
 
+    /**
+     * True if the E.164 number starts with one of the comma-separated country prefixes (e.g. "+91"). A blank list means every country is
+     * allowed. Used to limit NEW phone sign-ups and phone links to the countries SMS is set up for (India); existing accounts are not touched.
+     */
+    public static boolean isCountryAllowed(String e164PhoneNumber, String allowedPrefixesCsv) {
+        if (allowedPrefixesCsv == null || allowedPrefixesCsv.isBlank()) return true;
+        if (e164PhoneNumber == null) return false;
+        for (String p : allowedPrefixesCsv.split(",")) {
+            String prefix = p.trim();
+            if (!prefix.isEmpty() && e164PhoneNumber.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
     /** Masks all but the last 4 digits for safe logging, e.g. "+91******3210". */
     public static String mask(String e164PhoneNumber) {
         if (e164PhoneNumber == null || e164PhoneNumber.length() < 6) {

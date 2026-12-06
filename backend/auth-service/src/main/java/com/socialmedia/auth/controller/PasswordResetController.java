@@ -22,10 +22,13 @@ public class PasswordResetController {
     
     private final AuthService authService;
     private final OtpService otpService;
+    private final com.socialmedia.auth.security.IpRateLimiter rateLimiter;
 
-    public PasswordResetController(AuthService authService, OtpService otpService) {
+    public PasswordResetController(AuthService authService, OtpService otpService,
+                                   com.socialmedia.auth.security.IpRateLimiter rateLimiter) {
         this.authService = authService;
         this.otpService = otpService;
+        this.rateLimiter = rateLimiter;
     }
     
     @PostMapping("/request")
@@ -36,6 +39,10 @@ public class PasswordResetController {
     })
     public ResponseEntity<Map<String, String>> requestPasswordReset(
             @Valid @RequestBody PasswordResetRequest request) {
+        String addr = request.getEmail() == null ? "" : request.getEmail().trim().toLowerCase();
+        if (!rateLimiter.allow("reset-email:" + addr, 5)) {
+            return ResponseEntity.status(429).body(Map.of("message", "Too many requests. Please try again later."));
+        }
         try {
             authService.sendPasswordResetOtp(request.getEmail());
             return ResponseEntity.ok(Map.of(

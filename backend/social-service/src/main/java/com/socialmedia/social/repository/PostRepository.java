@@ -51,6 +51,11 @@ public interface PostRepository extends JpaRepository<Post, Long> {
     @Query("DELETE FROM Post p WHERE p.userId = :userId")
     void deleteByUserProfileId(@Param("userId") Long userId);
 
+    /** Atomic comment-count change (floored at 0): avoids lost updates when comments arrive at the same time. */
+    @Modifying
+    @Query("UPDATE Post p SET p.commentsCount = CASE WHEN p.commentsCount + :delta < 0 THEN 0 ELSE p.commentsCount + :delta END WHERE p.id = :postId")
+    void adjustCommentsCount(@Param("postId") Long postId, @Param("delta") int delta);
+
     @Modifying
     @Query("UPDATE Post p SET p.likesCount = p.likesCount + 1 WHERE p.id = :postId")
     void incrementLikesCount(@Param("postId") Long postId);

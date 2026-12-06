@@ -59,4 +59,21 @@ class PhoneNumberValidatorTest {
         assertEquals("****", PhoneNumberValidator.mask(null));
         assertEquals("****", PhoneNumberValidator.mask("123"));
     }
+
+    @Test
+    void onlyIndiaIsAllowedByDefaultConfig() {
+        assertTrue(PhoneNumberValidator.isCountryAllowed("+919876543210", "+91"));
+        assertFalse(PhoneNumberValidator.isCountryAllowed("+14155552671", "+91"));
+        assertFalse(PhoneNumberValidator.isCountryAllowed("+16475551234", "+91"));
+        assertFalse(PhoneNumberValidator.isCountryAllowed("+447700900123", "+91"));
+    }
+
+    @Test
+    void severalCountriesAndBlankMeansEveryone() {
+        assertTrue(PhoneNumberValidator.isCountryAllowed("+447700900123", "+91, +44"));
+        assertTrue(PhoneNumberValidator.isCountryAllowed("+14155552671", ""));
+        assertTrue(PhoneNumberValidator.isCountryAllowed("+14155552671", null));
+        assertFalse(PhoneNumberValidator.isCountryAllowed(null, "+91"));
+    }
 }
+

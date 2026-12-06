@@ -1,3 +1,4 @@
+import 'package:country_code_picker/country_code_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_logo.dart';
@@ -17,7 +18,8 @@ class SignupScreen extends ConsumerStatefulWidget {
   ConsumerState<SignupScreen> createState() => _SignupScreenState();
 }
 
-class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerProviderStateMixin {
+class _SignupScreenState extends ConsumerState<SignupScreen>
+    with SingleTickerProviderStateMixin {
   final TextEditingController _fullNameCtrl = TextEditingController();
   final TextEditingController _usernameCtrl = TextEditingController();
   final TextEditingController _emailCtrl = TextEditingController();
@@ -30,6 +32,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
   /// "exactly one of email or phoneNumber" signup requirement.
   int _method = 0;
 
+  /// ISO code of the country picked at the top of the form. Phone sign-up (SMS code) is only offered for India;
+  /// every other country signs up with email only.
+  String _countryIso = 'IN';
+  bool get _isIndia => kPhoneAuthEnabled && _countryIso == 'IN';
+
   late final AnimationController _animController;
   late final Animation<Offset> _slide;
   late final Animation<double> _fade;
@@ -37,8 +44,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
   @override
   void initState() {
     super.initState();
-    _animController = AnimationController(vsync: this, duration: const Duration(milliseconds: 250));
-    _slide = Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero).animate(CurvedAnimation(parent: _animController, curve: Curves.easeOut));
+    _animController = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 250));
+    _slide = Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
+        .animate(
+            CurvedAnimation(parent: _animController, curve: Curves.easeOut));
     _fade = CurvedAnimation(parent: _animController, curve: Curves.easeIn);
     _animController.forward();
     _redirectIfLoggedIn();
@@ -70,10 +80,14 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
     final phone = _phoneCtrl.text.trim();
     final pass = _passwordCtrl.text;
     final snack = ScaffoldMessenger.of(context);
-    final usingPhone = _method == 1;
+    final usingPhone = _isIndia && _method == 1;
 
-    if (full.isEmpty || user.isEmpty || pass.isEmpty || (usingPhone ? phone.isEmpty : email.isEmpty)) {
-      snack.showSnackBar(const SnackBar(content: Text('Please fill all fields')));
+    if (full.isEmpty ||
+        user.isEmpty ||
+        pass.isEmpty ||
+        (usingPhone ? phone.isEmpty : email.isEmpty)) {
+      snack.showSnackBar(
+          const SnackBar(content: Text('Please fill all fields')));
       return;
     }
     // Found live: nothing was blocking a space (or any other character) in
@@ -84,11 +98,13 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
     // backend remains the real, authoritative check either way.
     if (!RegExp(r'^[a-zA-Z0-9_.]+$').hasMatch(user)) {
       snack.showSnackBar(const SnackBar(
-          content: Text('Username can only contain letters, numbers, underscores, and periods — no spaces')));
+          content: Text(
+              'Username can only contain letters, numbers, underscores, and periods — no spaces')));
       return;
     }
     if (pass.length < 6) {
-      snack.showSnackBar(const SnackBar(content: Text('Password must be at least 6 characters')));
+      snack.showSnackBar(const SnackBar(
+          content: Text('Password must be at least 6 characters')));
       return;
     }
 
@@ -105,24 +121,30 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
       );
 
       if (!usingPhone && checkResponse['emailExists'] == true) {
-        snack.showSnackBar(const SnackBar(content: Text('Email already exists')));
+        snack.showSnackBar(
+            const SnackBar(content: Text('Email already exists')));
         setState(() => _isLoading = false);
         return;
       }
 
       if (checkResponse['usernameExists'] == true) {
-        snack.showSnackBar(const SnackBar(content: Text('Username already exists')));
+        snack.showSnackBar(
+            const SnackBar(content: Text('Username already exists')));
         setState(() => _isLoading = false);
         return;
       }
 
       final otpResponse = usingPhone
-          ? await ApiService.sendPhoneOtp(phoneNumber: phone, purpose: 'PHONE_SIGNUP')
+          ? await ApiService.sendPhoneOtp(
+              phoneNumber: phone, purpose: 'PHONE_SIGNUP')
           : await ApiService.sendOtp(email: email);
 
       if (otpResponse['success'] == true) {
         snack.showSnackBar(
-          SnackBar(content: Text(usingPhone ? 'OTP sent to your phone' : 'OTP sent to your email')),
+          SnackBar(
+              content: Text(usingPhone
+                  ? 'OTP sent to your phone'
+                  : 'OTP sent to your email')),
         );
 
         // Navigate to OTP verification screen
@@ -166,7 +188,9 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context);
-    final maxWidth = MediaQuery.of(context).size.width > 520 ? 520.0 : MediaQuery.of(context).size.width * 0.94;
+    final maxWidth = MediaQuery.of(context).size.width > 520
+        ? 520.0
+        : MediaQuery.of(context).size.width * 0.94;
     final themed = ThemedColors.of(context);
 
     return Scaffold(
@@ -190,37 +214,120 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
                           const SizedBox(height: 18),
                           Text(
                             'Revolution Chat',
-                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: AppColors.primary, fontWeight: FontWeight.w700),
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineSmall
+                                ?.copyWith(
+                                    color: AppColors.primary,
+                                    fontWeight: FontWeight.w700),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             'Connect with friends and share moments',
                             textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: themed.muted),
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: themed.muted),
                           ),
                           const SizedBox(height: 22),
-                          CustomTextField(controller: _fullNameCtrl, hintText: 'Full Name', keyboardType: TextInputType.name),
+                          CustomTextField(
+                              controller: _fullNameCtrl,
+                              hintText: 'Full Name',
+                              keyboardType: TextInputType.name),
                           const SizedBox(height: 12),
-                          CustomTextField(controller: _usernameCtrl, hintText: 'Username', keyboardType: TextInputType.text),
+                          CustomTextField(
+                              controller: _usernameCtrl,
+                              hintText: 'Username',
+                              keyboardType: TextInputType.text),
                           const SizedBox(height: 16),
-                          SegmentTabs(
-                            labels: const ['Email', 'Phone'],
-                            currentIndex: _method,
-                            onChanged: (i) => setState(() => _method = i),
-                          ),
+                          if (kPhoneAuthEnabled) ...[
+                            Container(
+                              width: double.infinity,
+                              decoration: BoxDecoration(
+                                border: Border.all(color: themed.border),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 8),
+                              child: Row(
+                                children: [
+                                  Text('Country',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyMedium
+                                          ?.copyWith(color: themed.muted)),
+                                  const Spacer(),
+                                  CountryCodePicker(
+                                    initialSelection: 'IN',
+                                    favorite: const ['IN'],
+                                    showCountryOnly: true,
+                                    showOnlyCountryWhenClosed: true,
+                                    alignLeft: false,
+                                    padding: EdgeInsets.zero,
+                                    textStyle: Theme.of(context)
+                                        .textTheme
+                                        .bodyLarge
+                                        ?.copyWith(color: themed.text),
+                                    dialogTextStyle:
+                                        TextStyle(color: themed.text),
+                                    searchStyle: TextStyle(color: themed.text),
+                                    backgroundColor: themed.surface,
+                                    barrierColor: Colors.black54,
+                                    onChanged: (c) => setState(() {
+                                      _countryIso = c.code ?? 'IN';
+                                      // Outside India there is no phone option: make sure the email form is the one in use.
+                                      if (!_isIndia) _method = 0;
+                                    }),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 12),
-                          if (_method == 0)
-                            CustomTextField(controller: _emailCtrl, hintText: 'Email', keyboardType: TextInputType.emailAddress)
+                          if (_isIndia) ...[
+                            SegmentTabs(
+                              labels: const ['Email', 'Phone'],
+                              currentIndex: _method,
+                              onChanged: (i) => setState(() => _method = i),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                          if (!_isIndia || _method == 0)
+                            CustomTextField(
+                                controller: _emailCtrl,
+                                hintText: 'Email',
+                                keyboardType: TextInputType.emailAddress)
                           else
-                            PhoneNumberField(controller: _phoneCtrl, hintText: 'Phone number'),
+                            PhoneNumberField(
+                                controller: _phoneCtrl,
+                                hintText: 'Phone number'),
+                          if (kPhoneAuthEnabled && !_isIndia)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6, left: 4),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                    'Sign up with your email. Phone sign-up is only available in India for now.',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodySmall
+                                        ?.copyWith(color: themed.muted)),
+                              ),
+                            ),
                           const SizedBox(height: 12),
                           CustomTextField(
                             controller: _passwordCtrl,
                             hintText: 'Password',
                             obscureText: _obscure,
                             suffix: IconButton(
-                              icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: themed.muted),
-                              onPressed: () => setState(() => _obscure = !_obscure),
+                              icon: Icon(
+                                  _obscure
+                                      ? Icons.visibility_off
+                                      : Icons.visibility,
+                                  color: themed.muted),
+                              onPressed: () =>
+                                  setState(() => _obscure = !_obscure),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -234,16 +341,22 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
                                 backgroundColor: AppColors.primary,
                                 foregroundColor: Colors.white,
                                 elevation: 10,
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 16),
+                                shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12)),
                               ),
                               child: _isLoading
                                   ? const SizedBox(
                                       width: 20,
                                       height: 20,
-                                      child: CircularProgressIndicator(color: Colors.white),
+                                      child: CircularProgressIndicator(
+                                          color: Colors.white),
                                     )
-                                  : const Text('Sign Up', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+                                  : const Text('Sign Up',
+                                      style: TextStyle(
+                                          color: Colors.white,
+                                          fontWeight: FontWeight.w600)),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -251,7 +364,11 @@ class _SignupScreenState extends ConsumerState<SignupScreen> with SingleTickerPr
                             onTap: () {
                               ref.read(appStateProvider.notifier).goToLogin();
                             },
-                            child: Text('Already have an account? Login', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppColors.primary)),
+                            child: Text('Already have an account? Login',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: AppColors.primary)),
                           ),
                           SizedBox(height: mq.size.height * 0.06),
                         ],

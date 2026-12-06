@@ -46,6 +46,10 @@ public class PhoneAuthController {
     private final AuthService authService;
     private final IpRateLimiter ipRateLimiter;
 
+    /** Countries a phone number may be used for (new sign-up / linking). Default India only; blank = no limit. */
+    @org.springframework.beans.factory.annotation.Value("${phone.allowed-country-prefixes:+91}")
+    private String allowedCountryPrefixes;
+
     public PhoneAuthController(PhoneOtpService phoneOtpService,
                                 PhoneNumberValidator phoneNumberValidator,
                                 AuthService authService,
@@ -72,6 +76,7 @@ public class PhoneAuthController {
         enforceIpRateLimit(httpRequest);
 
         String normalized = normalizeOrThrow(request.getPhoneNumber());
+        requireSupportedCountry(normalized, purpose);
 
         if (purpose == PhoneOtpVerification.Purpose.PHONE_SIGNUP && phoneNumberBelongsToVerifiedUser(normalized)) {
             throw new AuthApiException(AuthApiException.ErrorCode.PHONE_ALREADY_EXISTS,
@@ -120,8 +125,18 @@ public class PhoneAuthController {
         enforceIpRateLimit(httpRequest);
 
         String normalized = normalizeOrThrow(request.getPhoneNumber());
+        requireSupportedCountry(normalized, purpose);
         phoneOtpService.resendOtp(normalized, purpose);
         return ResponseEntity.ok(Map.of("message", "OTP resent successfully"));
+    }
+
+    /** New phone sign-ups and phone links are limited to the supported countries; everyone else uses email. Existing accounts' own flows (e.g. 2FA) are unaffected. */
+    private void requireSupportedCountry(String normalizedE164, PhoneOtpVerification.Purpose purpose) {
+        if (purpose == PhoneOtpVerification.Purpose.TWO_FACTOR_AUTH) return;
+        if (!PhoneNumberValidator.isCountryAllowed(normalizedE164, allowedCountryPrefixes)) {
+            throw new AuthApiException(AuthApiException.ErrorCode.INVALID_PHONE_NUMBER,
+                    "Phone sign-up is only available for India (+91) numbers right now. Please use your email instead.", HttpStatus.BAD_REQUEST);
+        }
     }
 
     private PhoneOtpVerification.Purpose parsePurpose(String raw) {

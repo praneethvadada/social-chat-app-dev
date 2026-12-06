@@ -437,18 +437,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                         // Canada second, per-country validation, no way to
                         // double-enter the country code since the user only
                         // ever types the local digits).
-                        SegmentTabs(
-                          labels: const ['Email/Username', 'Phone'],
-                          currentIndex: _loginMethod,
-                          onChanged: (i) => setState(() => _loginMethod = i),
-                        ),
-                        const SizedBox(height: 12),
-                        if (_loginMethod == 0)
+                        if (kPhoneAuthEnabled) ...[
+                          SegmentTabs(
+                            labels: const ['Email/Username', 'Phone'],
+                            currentIndex: _loginMethod,
+                            onChanged: (i) => setState(() => _loginMethod = i),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (!kPhoneAuthEnabled || _loginMethod == 0)
                           CustomTextField(controller: _userCtrl, hintText: 'Email or Username', keyboardType: TextInputType.text)
                         else
                           PhoneNumberField(
                             controller: _phoneCtrl,
                             hintText: 'Phone number',
+                            indiaOnly: false, // existing accounts may have non-Indian numbers; only NEW phone sign-ups are India-only
                             onValidityChanged: (valid) => setState(() => _phoneValid = valid),
                           ),
                         const SizedBox(height: 14),

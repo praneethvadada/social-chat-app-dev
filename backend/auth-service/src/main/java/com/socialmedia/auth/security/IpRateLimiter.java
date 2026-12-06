@@ -31,6 +31,11 @@ public class IpRateLimiter {
 
     /** Returns true if the request is allowed (and records it); false if the IP is over its hourly cap. */
     public boolean allow(String ip) {
+        return allow(ip, maxRequestsPerHour);
+    }
+
+    /** Same sliding window with an explicit hourly cap (used for per-email OTP limits). */
+    public boolean allow(String ip, int maxPerHour) {
         if (ip == null || ip.isBlank()) return true; // fail-open on missing IP info, don't block legitimate traffic
         long now = System.currentTimeMillis();
         long windowStart = now - 3_600_000L;
@@ -40,7 +45,7 @@ public class IpRateLimiter {
             while (!timestamps.isEmpty() && timestamps.peekFirst() < windowStart) {
                 timestamps.pollFirst();
             }
-            if (timestamps.size() >= maxRequestsPerHour) {
+            if (timestamps.size() >= maxPerHour) {
                 return false;
             }
             timestamps.addLast(now);
