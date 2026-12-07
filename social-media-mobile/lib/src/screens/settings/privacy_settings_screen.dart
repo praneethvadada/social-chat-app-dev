@@ -193,7 +193,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Delete Account'),
         content: const Text(
-          'Are you sure you want to delete your account? This action cannot be undone. All your posts, messages, and data will be permanently deleted.',
+          'Your account will be scheduled for deletion. You have 7 days to change your mind: log in again within 7 days and choose Restore to get everything back. After 7 days your posts, messages and data are permanently erased.\n\nWe will email you a confirmation code first.',
         ),
         actions: [
           TextButton(
@@ -244,13 +244,57 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
             style: ElevatedButton.styleFrom(
               backgroundColor: AppColors.danger,
             ),
-            child: const Text('Confirm Delete'),
+            child: const Text('Send code'),
           ),
         ],
       ),
     );
 
     if (password == null || password.isEmpty) return;
+
+    // Step 1: check the password and email a code.
+    try {
+      await ApiService.requestAccountDeletionOtp(password);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(e.toString().replaceAll('Exception: ', '')),
+          backgroundColor: AppColors.danger,
+        ));
+      }
+      return;
+    }
+    if (!mounted) return;
+    final otpController = TextEditingController();
+    final otp = await showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Enter the code'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('We emailed you a 4-digit code. Enter it to schedule your account for deletion.'),
+            const SizedBox(height: 16),
+            TextField(
+              controller: otpController,
+              keyboardType: TextInputType.number,
+              maxLength: 4,
+              decoration: const InputDecoration(labelText: 'Code', border: OutlineInputBorder()),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(null), child: const Text('Cancel')),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(otpController.text.trim()),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.danger),
+            child: const Text('Delete my account'),
+          ),
+        ],
+      ),
+    );
+    if (otp == null || otp.isEmpty) return;
 
     // Show loading dialog
     if (mounted) {
@@ -264,7 +308,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
     }
 
     try {
-      await ApiService.deleteAccount(password);
+      await ApiService.deleteAccount(password, otp);
       
       if (mounted) {
         // Get app state notifier

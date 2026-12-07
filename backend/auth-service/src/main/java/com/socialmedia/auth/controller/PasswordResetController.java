@@ -64,7 +64,8 @@ public class PasswordResetController {
     public ResponseEntity<Map<String, String>> verifyOtp(
             @Valid @RequestBody OtpVerifyRequest request) {
         try {
-            boolean isValid = otpService.verifyOtp(request.getEmail(), request.getOtp(), Purpose.PASSWORD_RESET);
+            // Check only: the code is consumed by /reset together with the new password.
+            boolean isValid = otpService.checkOtp(request.getEmail(), request.getOtp(), Purpose.PASSWORD_RESET);
             if (isValid) {
                 return ResponseEntity.ok(Map.of(
                     "message", "OTP verified successfully. You can now reset your password."

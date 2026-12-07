@@ -14,6 +14,12 @@ public interface SocialServiceClient {
     @PostMapping("/profiles/create")
     void createUserProfile(@RequestBody CreateProfileRequest request);
     
+    @PostMapping("/profiles/internal/user/{userId}/deletion-pending/{pending}")
+    void setDeletionPending(@PathVariable("userId") Long userId, @PathVariable("pending") boolean pending);
+
+    @DeleteMapping("/profiles/internal/user/{userId}")
+    void deleteUserProfileInternal(@PathVariable("userId") Long userId);
+
     @DeleteMapping("/profiles/user/{userId}")
     void deleteUserProfile(@PathVariable("userId") Long userId);
     

@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Entity
+@org.hibernate.annotations.SQLRestriction("deletion_pending IS NULL OR deletion_pending = 0")
 @Table(name = "user_profiles")
 @Data
 @NoArgsConstructor
@@ -21,6 +22,10 @@ public class UserProfile {
      * Mirrors auth_db.users.id - assigned, never generated. auth-service owns
      * identity, so a profile row can only exist for a user that already exists.
      */
+    /** True while the owner's 7-day account-deletion window is open: the profile is invisible everywhere. */
+    @Column(name = "deletion_pending")
+    private Boolean deletionPending;
+
     @Id
     private Long id;
     

@@ -56,7 +56,11 @@ public class OtpService {
             otpRepository.save(otpVerification);
 
             // Send OTP via email (plaintext, to the user only — never stored or logged)
-            emailService.sendOtpEmail(email, otp);
+            if (purpose == Purpose.ACCOUNT_DELETION) {
+                emailService.sendAccountDeletionOtpEmail(email, otp);
+            } else {
+                emailService.sendOtpEmail(email, otp);
+            }
 
             log.info("OTP sent successfully to email: {} (purpose={})", email, purpose);
         } catch (Exception e) {
@@ -68,6 +72,23 @@ public class OtpService {
     /**
      * Verify OTP code for the given purpose.
      */
+    /**
+     * Checks a code WITHOUT consuming it (used by the password-reset "enter code" screen so the same code can then be
+     * submitted with the new password). Wrong guesses still count toward the attempt limit.
+     */
+    public boolean checkOtp(String email, String otp, Purpose purpose) {
+        Optional<OtpVerification> found = otpRepository.findByEmailAndPurpose(email, purpose.name());
+        if (found.isEmpty()) return false;
+        OtpVerification v = found.get();
+        if (v.getIsUsed() || v.isExpired() || v.getVerifyAttempts() >= MAX_VERIFY_ATTEMPTS) return false;
+        if (otp == null || !passwordEncoder.matches(otp, v.getOtpHash())) {
+            v.setVerifyAttempts(v.getVerifyAttempts() + 1);
+            otpRepository.save(v);
+            return false;
+        }
+        return true;
+    }
+
     public boolean verifyOtp(String email, String otp, Purpose purpose) {
         try {
             Optional<OtpVerification> otpVerification = otpRepository.findByEmailAndPurpose(email, purpose.name());

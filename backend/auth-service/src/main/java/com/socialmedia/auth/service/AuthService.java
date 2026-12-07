@@ -317,6 +317,34 @@ public class AuthService {
             userRepository.save(user);
         }
 
+        // 7-day deletion window: right password, but the owner asked to delete this account.
+        if (user.getDeletionScheduledAt() != null) {
+            if (!user.getDeletionScheduledAt().isAfter(LocalDateTime.now())) {
+                // Window is over; the purge job will remove it any minute now.
+                throw new BadCredentialsException("Invalid credentials");
+            }
+            if (!Boolean.TRUE.equals(request.getRestoreAccount())) {
+                throw new AuthApiException(AuthApiException.ErrorCode.ACCOUNT_PENDING_DELETION,
+                        "This account is scheduled for deletion on "
+                                + user.getDeletionScheduledAt().format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm"))
+                                + " (UTC). Do you want to restore it?",
+                        HttpStatus.CONFLICT);
+            }
+            socialServiceClient.setDeletionPending(user.getId(), false); // profile, posts, comments, stories visible again
+            user.setDeletionScheduledAt(null);
+            user.setDeletionReminderSent(null);
+            userRepository.save(user);
+            try {
+                emailService.sendSecurityAlertEmail(user.getEmail(), user.getUsername(),
+                        "Welcome back - account restored",
+                        "Your account deletion was cancelled and your account is active again. Nothing was lost. "
+                                + "If this wasn't you, change your password now and contact support.",
+                        Map.of("Account", user.getUsername()));
+            } catch (Exception e) {
+                logger.warn("Restore email failed for user {}: {}", user.getId(), e.getMessage());
+            }
+        }
+
         user.setLastLogin(LocalDateTime.now());
         userRepository.save(user);
 
@@ -828,25 +856,111 @@ public class AuthService {
      * OTP too, mirroring TwoFactorAuthService.disable()'s own
      * re-authentication bar for a similarly-irreversible action.
      */
+    /** Step 1 of deleting: check the password and email a 4-digit confirmation code. */
     @Transactional
-    public void deleteAccount(Long userId, String password, String otp) {
+    public void requestAccountDeletionOtp(Long userId, String password) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new AuthApiException(AuthApiException.ErrorCode.USER_NOT_FOUND, "User not found", HttpStatus.NOT_FOUND));
+        if (password == null || !passwordEncoder.matches(password, user.getPassword())) {
+            throw new AuthApiException(AuthApiException.ErrorCode.INVALID_PASSWORD, "Incorrect password", HttpStatus.BAD_REQUEST);
+        }
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            throw new AuthApiException(AuthApiException.ErrorCode.EMAIL_NOT_VERIFIED,
+                    "Add an email address to your account first so we can send a confirmation code", HttpStatus.BAD_REQUEST);
+        }
+        otpService.sendOtp(user.getEmail(), com.socialmedia.auth.entity.OtpVerification.Purpose.ACCOUNT_DELETION);
+    }
+
+    public static final int DELETION_GRACE_DAYS = 7;
+
+    /**
+     * Step 2: password + the emailed code schedule the deletion for 7 days from now.
+     * Nothing is purged yet; logging in again within the window (and confirming) restores the account.
+     */
+    @Transactional
+    public LocalDateTime deleteAccount(Long userId, String password, String otp) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new AuthApiException(AuthApiException.ErrorCode.USER_NOT_FOUND, "User not found", HttpStatus.NOT_FOUND));
 
         if (password == null || !passwordEncoder.matches(password, user.getPassword())) {
             throw new AuthApiException(AuthApiException.ErrorCode.INVALID_PASSWORD, "Incorrect password", HttpStatus.BAD_REQUEST);
         }
-        if (Boolean.TRUE.equals(user.getTwoFactorEnabled())) {
-            if (otp == null || otp.isBlank()) {
-                throw new AuthApiException(AuthApiException.ErrorCode.OTP_INVALID,
-                        "Two-factor authentication is enabled on this account - otp is required", HttpStatus.BAD_REQUEST);
-            }
-            if (!twoFactorAuthService.verifyLoginChallengeOtp(user, otp)) {
-                throw new AuthApiException(AuthApiException.ErrorCode.OTP_INVALID, "Invalid or expired OTP", HttpStatus.BAD_REQUEST);
-            }
+        if (otp == null || otp.isBlank()) {
+            throw new AuthApiException(AuthApiException.ErrorCode.OTP_INVALID,
+                    "Enter the confirmation code we emailed you", HttpStatus.BAD_REQUEST);
+        }
+        if (!otpService.verifyOtp(user.getEmail(), otp.trim(), com.socialmedia.auth.entity.OtpVerification.Purpose.ACCOUNT_DELETION)) {
+            throw new AuthApiException(AuthApiException.ErrorCode.OTP_INVALID, "Invalid or expired code", HttpStatus.BAD_REQUEST);
         }
 
-        performAccountDeletion(user);
+        LocalDateTime when = LocalDateTime.now().plusDays(DELETION_GRACE_DAYS);
+        // Hide the profile, posts, comments and stories first: if that fails nothing is scheduled (the whole call rolls back).
+        socialServiceClient.setDeletionPending(userId, true);
+        user.setDeletionScheduledAt(when);
+        user.setDeletionReminderSent(false);
+        userRepository.save(user);
+
+        try {
+            redisTemplate.delete("refresh_token:" + userId); // no silent token refresh while pending
+        } catch (Exception e) {
+            logger.warn("Could not clear refresh token for user {}: {}", userId, e.getMessage());
+        }
+
+        String date = when.format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        emailService.sendSecurityAlertEmail(user.getEmail(), user.getUsername(),
+                "Sorry to see you go",
+                "We have received your request to delete your account. It will be permanently deleted on " + date
+                        + ". Until then nothing is lost: if you change your mind, just log in again before that date "
+                        + "and choose Restore. After " + date + " your posts, messages and profile are erased for good and cannot be recovered.",
+                Map.of("Account", user.getUsername(), "Deletion date", date));
+        logger.info("Account deletion scheduled for user {} at {}", userId, when);
+        return when;
+    }
+
+    /** Called by AccountDeletionJob: sends reminders and purges accounts whose 7 days are up. */
+    public void processScheduledDeletions() {
+        LocalDateTime now = LocalDateTime.now();
+        for (User u : userRepository.findByDeletionScheduledAtBetween(now, now.plusHours(48))) {
+            if (Boolean.TRUE.equals(u.getDeletionReminderSent())) continue;
+            try {
+                String date = u.getDeletionScheduledAt().format(java.time.format.DateTimeFormatter.ofPattern("dd MMM yyyy, HH:mm"));
+                emailService.sendSecurityAlertEmail(u.getEmail(), u.getUsername(),
+                        "Your account will be deleted in 2 days",
+                        "Your account is scheduled for permanent deletion on " + date
+                                + " (UTC). Want to keep it? Log in before then and choose Restore.",
+                        Map.of("Account", u.getUsername(), "Deletion date", date));
+                markReminderSent(u.getId());
+            } catch (Exception e) {
+                logger.warn("Deletion reminder failed for user {}: {}", u.getId(), e.getMessage());
+            }
+        }
+        for (User u : userRepository.findByDeletionScheduledAtLessThanEqual(now)) {
+            try {
+                String email = u.getEmail();
+                String name = u.getUsername();
+                finalizeScheduledDeletion(u.getId());
+                if (email != null) {
+                    emailService.sendSecurityAlertEmail(email, name, "Your account has been deleted",
+                            "As requested, your account and all its data have now been permanently deleted. "
+                                    + "Thank you for being part of Revolution Chat. You are always welcome to sign up again.",
+                            Map.of("Account", name));
+                }
+            } catch (Exception e) {
+                logger.error("Scheduled deletion failed for user {}: {}", u.getId(), e.getMessage());
+            }
+        }
+    }
+
+    @Transactional
+    public void markReminderSent(Long userId) {
+        userRepository.findById(userId).ifPresent(x -> { x.setDeletionReminderSent(true); userRepository.save(x); });
+    }
+
+    @Transactional
+    public void finalizeScheduledDeletion(Long userId) {
+        User u = userRepository.findById(userId).orElse(null);
+        if (u == null || u.getDeletionScheduledAt() == null || u.getDeletionScheduledAt().isAfter(LocalDateTime.now())) return;
+        performAccountDeletion(u);
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -861,7 +975,7 @@ public class AuthService {
         
         // Delete user data from social service
         try {
-            socialServiceClient.deleteUserProfile(userId);
+            socialServiceClient.deleteUserProfileInternal(userId);
             logger.info("Deleted user profile from social service for user ID: {}", userId);
         } catch (Exception e) {
             logger.warn("Failed to delete user profile from social service: {}", e.getMessage());

@@ -20,7 +20,7 @@ import lombok.NoArgsConstructor;
 @Table(name = "comments")
 // Moderation: hidden/removed content vanishes from EVERY JPA/JPQL query (feeds, profiles, comment lists, findById).
 // Admin reads use native SQL (InternalAdminContentController) and are therefore unaffected.
-@SQLRestriction("moderation_status NOT IN ('HIDDEN', 'REMOVED')")
+@SQLRestriction("moderation_status NOT IN ('HIDDEN', 'REMOVED', 'DEL_PENDING')")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

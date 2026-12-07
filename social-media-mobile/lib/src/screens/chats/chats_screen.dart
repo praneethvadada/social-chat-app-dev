@@ -76,6 +76,11 @@ class _ChatsScreenState extends State<ChatsScreen>
   // G1: my group conversations (shown in a section above 1:1 chats)
   List<GroupSummary> _groups = [];
 
+  // People you can message right now but haven't yet: mutual followers first,
+  // then people you follow, then followers (private accounts only if you
+  // follow them - the same rule the New Chat screen enforces).
+  List<Map<String, dynamic>> _suggestions = [];
+
   // Desktop split view (768px+, see build()): which conversation/group is
   // showing in the right-hand pane. Below 768px these stay null and the
   // screen behaves exactly as before (full-screen push navigation).
@@ -292,6 +297,100 @@ class _ChatsScreenState extends State<ChatsScreen>
     }
   }
 
+  Future<void> _loadSuggestions() async {
+    if (_currentUserId == 0) return;
+    try {
+      final results = await Future.wait([
+        ApiService.getFollowing(_currentUserId, size: 100),
+        ApiService.getFollowers(_currentUserId, size: 100),
+      ]);
+      int idOf(Map<String, dynamic> u) => u['userId'] as int? ?? u['id'] as int? ?? 0;
+      final following = {for (final u in results[0]) idOf(u): u};
+      final followers = {for (final u in results[1]) idOf(u): u};
+      final mutual = <Map<String, dynamic>>[];
+      final onlyFollowing = <Map<String, dynamic>>[];
+      final onlyFollowers = <Map<String, dynamic>>[];
+      following.forEach((id, u) {
+        if (id == 0 || id == _currentUserId) return;
+        (followers.containsKey(id) ? mutual : onlyFollowing).add({...u, 'userId': id, '_tag': followers.containsKey(id) ? 'Follows each other' : 'You follow'});
+      });
+      followers.forEach((id, u) {
+        if (id == 0 || id == _currentUserId || following.containsKey(id)) return;
+        if (u['isPrivate'] == true) return; // can't message a private account you don't follow
+        onlyFollowers.add({...u, 'userId': id, '_tag': 'Follows you'});
+      });
+      if (!mounted) return;
+      setState(() => _suggestions = [...mutual, ...onlyFollowing, ...onlyFollowers]);
+    } catch (e) {
+      print('[ChatsScreen] suggestions failed: $e');
+    }
+  }
+
+  List<Map<String, dynamic>> get _visibleSuggestions {
+    final existing = _conversations.map((c) => c.userId).toSet();
+    return _suggestions.where((u) => !existing.contains(u['userId'])).toList();
+  }
+
+  Future<void> _startChatWith(Map<String, dynamic> u) async {
+    // Someone who only follows you: a private account can't be messaged unless you follow it (same rule as New Chat).
+    if (u['_tag'] == 'Follows you') {
+      try {
+        final profile = await ApiService.getUserProfile(u['userId'] as int);
+        if ((profile['isPrivate'] as bool? ?? false) && !(profile['isFollowing'] as bool? ?? false)) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('This account is private. Follow to send messages.')),
+          );
+          return;
+        }
+      } catch (_) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Unable to start chat right now')));
+        return;
+      }
+    }
+    if (!mounted) return;
+    _openConversation(
+      context,
+      Conversation(
+        userId: u['userId'] as int,
+        username: u['username'] as String? ?? '',
+        fullName: (u['fullName'] as String?)?.trim().isNotEmpty == true ? u['fullName'] as String : (u['username'] as String? ?? 'User'),
+        profilePictureUrl: u['profilePictureUrl'] as String?,
+        unreadCount: 0,
+        isOnline: false,
+      ),
+    );
+  }
+
+  Widget _suggestionsSection(BuildContext context) {
+    final list = _visibleSuggestions;
+    if (list.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
+          child: Text('SUGGESTED - START A CHAT',
+              style: TextStyle(color: AppColors.mutedSolid, fontSize: 11.5, fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+        ),
+        for (final u in list.take(30))
+          ListTile(
+            onTap: () => _startChatWith(u),
+            leading: SquircleAvatar(
+              size: 46,
+              imageUrl: u['profilePictureUrl'] as String?,
+              initials: ((u['fullName'] ?? u['username'] ?? 'U') as String).isNotEmpty ? ((u['fullName'] ?? u['username'] ?? 'U') as String)[0].toUpperCase() : 'U',
+              online: false,
+            ),
+            title: Text((u['fullName'] as String?)?.isNotEmpty == true ? u['fullName'] as String : '@${u['username'] ?? ''}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('@${u['username'] ?? ''}  -  ${u['_tag']}', maxLines: 1, overflow: TextOverflow.ellipsis),
+            trailing: Icon(Icons.chat_bubble_outline, color: AppColors.mutedSolid),
+          ),
+      ],
+    );
+  }
+
   Future<void> _initProfile() async {
     try {
       final chatStore = Provider.of<ChatStore>(context, listen: false);
@@ -301,6 +400,7 @@ class _ChatsScreenState extends State<ChatsScreen>
       try {
         if (_currentUserId != 0) chatStore.setCurrentUserId(_currentUserId);
       } catch (_) {}
+      unawaited(_loadSuggestions());
     } catch (e) {
       print('[ChatsScreen] failed to load profile: $e');
     }
@@ -701,6 +801,19 @@ class _ChatsScreenState extends State<ChatsScreen>
                       // no 1:1 conversations AND no groups. A groups-only
                       // account should still see its Group spaces grid.
                       if (_filteredConversations.isEmpty && _groups.isEmpty) {
+                        if (_searchController.text.isEmpty && _visibleSuggestions.isNotEmpty) {
+                          return ListView(
+                            padding: const EdgeInsets.only(bottom: 110),
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(18, 24, 18, 0),
+                                child: Text('No conversations yet - say hi to someone below',
+                                    style: TextStyle(color: AppColors.mutedSolid, fontSize: 14)),
+                              ),
+                              _suggestionsSection(context),
+                            ],
+                          );
+                        }
                         return Center(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -824,6 +937,8 @@ class _ChatsScreenState extends State<ChatsScreen>
                               );
                             });
                           }),
+
+                          if (_searchController.text.isEmpty) _suggestionsSection(context),
 
                           // "Group spaces" — grid, matching the reference exactly.
                           if (_groups.isNotEmpty) ...[

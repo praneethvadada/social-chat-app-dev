@@ -22,6 +22,11 @@ public class LoginRequest {
     // is simply skipped in that case; see AuthService.login()).
     private DeviceInfoRequest deviceInfo;
 
+    // Set by the app after the user confirms "yes, restore my account" for an account that is in its 7-day deletion window.
+    private Boolean restoreAccount;
+    public Boolean getRestoreAccount() { return restoreAccount; }
+    public void setRestoreAccount(Boolean restoreAccount) { this.restoreAccount = restoreAccount; }
+
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
     public String getUsername() { return username; }

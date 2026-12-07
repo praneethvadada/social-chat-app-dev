@@ -79,6 +79,21 @@ class _CommentsScreenState extends State<CommentsScreen> {
     }
   }
 
+  /// Total comments on the post = top-level comments + their replies. Only reported when the whole list was loaded
+  /// (the list is paged at 50 top-level comments); otherwise the post's own count is left alone.
+  void _reportCommentCount() {
+    if (_comments.length >= 50) return;
+    final total =
+        _comments.fold<int>(0, (sum, c) => sum + 1 + c.replies.length);
+    widget.onCommentAdded?.call(total);
+  }
+
+  /// Reloads the list after a comment was deleted and updates the count shown on the post.
+  Future<void> _refreshAfterChange() async {
+    await _fetchComments();
+    _reportCommentCount();
+  }
+
   Future<void> _submitComment() async {
     final comment = _commentController.text.trim();
     if (comment.isEmpty) return;
@@ -86,7 +101,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
     setState(() => _isSubmitting = true);
     try {
       if (_replyingToCommentId != null) {
-        await PostInteractionService.replyToComment(widget.post.id, _replyingToCommentId!, comment);
+        await PostInteractionService.replyToComment(
+            widget.post.id, _replyingToCommentId!, comment);
       } else {
         await PostInteractionService.addComment(widget.post.id, comment);
       }
@@ -96,8 +112,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
       // Refresh comments
       await _fetchComments();
 
-      // Notify parent of new comment count
-      widget.onCommentAdded?.call(_comments.length);
+      // Notify parent of the new comment count (comments + replies, as the server counts them)
+      _reportCommentCount();
 
       // Best-effort @mentions: resolve usernames typed in the comment and
       // notify them, same as post tagging already does.
@@ -123,7 +139,9 @@ class _CommentsScreenState extends State<CommentsScreen> {
       for (final username in usernames) {
         final results = await ApiService.searchUsers(username);
         final match = results.firstWhere(
-          (u) => (u['username']?.toString().toLowerCase() ?? '') == username.toLowerCase(),
+          (u) =>
+              (u['username']?.toString().toLowerCase() ?? '') ==
+              username.toLowerCase(),
           orElse: () => const {},
         );
         final id = match['userId'];
@@ -149,7 +167,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Comments'),
@@ -158,124 +176,132 @@ class _CommentsScreenState extends State<CommentsScreen> {
       body: DesktopContentWrapper(
         maxWidth: 640,
         child: _isLoading
-          ? const Center(child: CircularProgressIndicator())
-          : Column(
-              children: [
-                Expanded(
-                  child: _comments.isEmpty
-                      ? Center(
-                          child: Text(
-                            'No comments yet',
-                            style: theme.textTheme.bodyMedium,
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+                children: [
+                  Expanded(
+                    child: _comments.isEmpty
+                        ? Center(
+                            child: Text(
+                              'No comments yet',
+                              style: theme.textTheme.bodyMedium,
+                            ),
+                          )
+                        : ListView.builder(
+                            itemCount: _comments.length,
+                            itemBuilder: (context, index) {
+                              return _CommentTile(
+                                comment: _comments[index],
+                                onReply: (commentId, username) {
+                                  setState(() {
+                                    _replyingToCommentId = commentId;
+                                    _replyingToUsername = username;
+                                  });
+                                  _commentController.clear();
+                                },
+                                onRefresh: _refreshAfterChange,
+                              );
+                            },
                           ),
-                        )
-                      : ListView.builder(
-                          itemCount: _comments.length,
-                          itemBuilder: (context, index) {
-                            return _CommentTile(
-                              comment: _comments[index],
-                              onReply: (commentId, username) {
-                                setState(() {
-                                  _replyingToCommentId = commentId;
-                                  _replyingToUsername = username;
-                                });
-                                _commentController.clear();
-                              },
-                              onRefresh: _fetchComments,
-                            );
-                          },
-                        ),
-                ),
-                if (_replyingToCommentId != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Replying to @${_replyingToUsername ?? 'User'}',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              fontStyle: FontStyle.italic,
-                              color: theme.colorScheme.primary,
+                  ),
+                  if (_replyingToCommentId != null)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Replying to @${_replyingToUsername ?? 'User'}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontStyle: FontStyle.italic,
+                                color: theme.colorScheme.primary,
+                              ),
                             ),
                           ),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                _replyingToCommentId = null;
+                                _replyingToUsername = null;
+                              });
+                              _commentController.clear();
+                            },
+                            child: const Text('Cancel'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Container(
+                    decoration: BoxDecoration(
+                      border:
+                          Border(top: BorderSide(color: theme.dividerColor)),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 12),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: theme.colorScheme.primary,
+                          radius: 18,
+                          backgroundImage:
+                              _currentUserProfile?.profilePictureUrl != null
+                                  ? NetworkImage(
+                                      _currentUserProfile!.profilePictureUrl!)
+                                  : null,
+                          child: _currentUserProfile?.profilePictureUrl == null
+                              ? Text(
+                                  _currentUserProfile?.fullName.isNotEmpty ==
+                                          true
+                                      ? _currentUserProfile!.fullName[0]
+                                          .toUpperCase()
+                                      : 'M',
+                                  style: const TextStyle(color: Colors.white),
+                                )
+                              : null,
                         ),
-                        TextButton(
-                          onPressed: () {
-                            setState(() {
-                              _replyingToCommentId = null;
-                              _replyingToUsername = null;
-                            });
-                            _commentController.clear();
-                          },
-                          child: const Text('Cancel'),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _commentController,
+                            decoration: InputDecoration(
+                              hintText: _replyingToCommentId != null
+                                  ? 'Write a reply...'
+                                  : 'Write a comment...',
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(20),
+                                borderSide:
+                                    BorderSide(color: theme.dividerColor),
+                              ),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 10,
+                              ),
+                            ),
+                            maxLines: 1,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton(
+                          onPressed: _isSubmitting ? null : _submitComment,
+                          icon: _isSubmitting
+                              ? SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    valueColor: AlwaysStoppedAnimation(
+                                      theme.iconTheme.color,
+                                    ),
+                                  ),
+                                )
+                              : Icon(Icons.send, color: theme.iconTheme.color),
                         ),
                       ],
                     ),
                   ),
-                Container(
-                  decoration: BoxDecoration(
-                    border: Border(top: BorderSide(color: theme.dividerColor)),
-                  ),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        backgroundColor: theme.colorScheme.primary,
-                        radius: 18,
-                        backgroundImage: _currentUserProfile?.profilePictureUrl != null
-                            ? NetworkImage(_currentUserProfile!.profilePictureUrl!)
-                            : null,
-                        child: _currentUserProfile?.profilePictureUrl == null
-                            ? Text(
-                                _currentUserProfile?.fullName.isNotEmpty == true
-                                    ? _currentUserProfile!.fullName[0].toUpperCase()
-                                    : 'M',
-                                style: const TextStyle(color: Colors.white),
-                              )
-                            : null,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _commentController,
-                          decoration: InputDecoration(
-                            hintText: _replyingToCommentId != null
-                                ? 'Write a reply...'
-                                : 'Write a comment...',
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(20),
-                              borderSide: BorderSide(color: theme.dividerColor),
-                            ),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 10,
-                            ),
-                          ),
-                          maxLines: 1,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton(
-                        onPressed: _isSubmitting ? null : _submitComment,
-                        icon: _isSubmitting
-                            ? SizedBox(
-                                width: 20,
-                                height: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation(
-                                    theme.iconTheme.color,
-                                  ),
-                                ),
-                              )
-                            : Icon(Icons.send, color: theme.iconTheme.color),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+                ],
+              ),
       ),
     );
   }
@@ -383,7 +409,8 @@ class _CommentTileState extends State<_CommentTile> {
                         Text(
                           widget.comment.timeAgo,
                           style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.6),
+                            color: theme.textTheme.bodySmall?.color
+                                ?.withValues(alpha: 0.6),
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -392,34 +419,46 @@ class _CommentTileState extends State<_CommentTile> {
                           child: Row(
                             children: [
                               Icon(
-                                _isLiked ? Icons.favorite : Icons.favorite_border,
+                                _isLiked
+                                    ? Icons.favorite
+                                    : Icons.favorite_border,
                                 size: 14,
-                                color: _isLiked ? AppColors.danger : theme.textTheme.bodySmall?.color,
+                                color: _isLiked
+                                    ? AppColors.danger
+                                    : theme.textTheme.bodySmall?.color,
                               ),
                               const SizedBox(width: 4),
                               Text(
-  _likesCount > 0 ? _likesCount.toString() : 'Like',
-  style: theme.textTheme.bodySmall?.copyWith(
-    color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
-    fontWeight: _likesCount > 0 ? FontWeight.w600 : FontWeight.normal,
-  ),
-),
-
+                                _likesCount > 0
+                                    ? _likesCount.toString()
+                                    : 'Like',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.textTheme.bodySmall?.color
+                                      ?.withValues(alpha: 0.7),
+                                  fontWeight: _likesCount > 0
+                                      ? FontWeight.w600
+                                      : FontWeight.normal,
+                                ),
+                              ),
                             ],
                           ),
                         ),
                         const SizedBox(width: 16),
                         GestureDetector(
-                          onTap: () => widget.onReply(widget.comment.id, widget.comment.authorName),
+                          onTap: () => widget.onReply(
+                              widget.comment.id, widget.comment.authorName),
                           child: Text(
                             'Reply',
                             style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+                              color: theme.textTheme.bodySmall?.color
+                                  ?.withValues(alpha: 0.7),
                             ),
                           ),
                         ),
                         const SizedBox(width: 16),
-                        _ReportCommentLink(comment: widget.comment),
+                        _ReportCommentLink(
+                            comment: widget.comment,
+                            onDeleted: widget.onRefresh),
                       ],
                     ),
                   ],
@@ -544,7 +583,8 @@ class _ReplyTileState extends State<_ReplyTile> {
                       widget.reply.timeAgo,
                       style: theme.textTheme.bodySmall?.copyWith(
                         fontSize: 11,
-                        color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.6),
+                        color: theme.textTheme.bodySmall?.color
+                            ?.withValues(alpha: 0.6),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -555,21 +595,27 @@ class _ReplyTileState extends State<_ReplyTile> {
                           Icon(
                             _isLiked ? Icons.favorite : Icons.favorite_border,
                             size: 12,
-                            color: _isLiked ? AppColors.danger : theme.textTheme.bodySmall?.color,
+                            color: _isLiked
+                                ? AppColors.danger
+                                : theme.textTheme.bodySmall?.color,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             _likesCount > 0 ? _likesCount.toString() : 'Like',
                             style: theme.textTheme.bodySmall?.copyWith(
                               fontSize: 11,
-                              color: theme.textTheme.bodySmall?.color?.withValues(alpha: 0.7),
+                              color: theme.textTheme.bodySmall?.color
+                                  ?.withValues(alpha: 0.7),
                             ),
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: 12),
-                    _ReportCommentLink(comment: widget.reply, fontSize: 11),
+                    _ReportCommentLink(
+                        comment: widget.reply,
+                        fontSize: 11,
+                        onDeleted: widget.onRefresh),
                   ],
                 ),
               ],
@@ -581,12 +627,14 @@ class _ReplyTileState extends State<_ReplyTile> {
   }
 }
 
-/// "Report" link on someone else's comment or reply; hidden on your own.
+/// "Report" on someone else's comment or reply; "Delete" on your own.
 class _ReportCommentLink extends StatefulWidget {
   final Comment comment;
   final double? fontSize;
+  final Future<void> Function()? onDeleted;
 
-  const _ReportCommentLink({required this.comment, this.fontSize});
+  const _ReportCommentLink(
+      {required this.comment, this.fontSize, this.onDeleted});
 
   @override
   State<_ReportCommentLink> createState() => _ReportCommentLinkState();
@@ -595,6 +643,37 @@ class _ReportCommentLink extends StatefulWidget {
 class _ReportCommentLinkState extends State<_ReportCommentLink> {
   late final Future<int?> _myUserId = ApiService.getUserId();
 
+  Future<void> _confirmDelete() async {
+    final hasReplies = widget.comment.replies.isNotEmpty;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete comment?'),
+        content: Text(hasReplies
+            ? 'This comment and its replies will be permanently deleted.'
+            : 'This comment will be permanently deleted.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Delete', style: TextStyle(color: AppColors.danger)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await PostInteractionService.deleteComment(widget.comment.id);
+      await widget.onDeleted?.call();
+    } catch (e) {
+      messenger.showSnackBar(
+          SnackBar(content: Text('Could not delete comment: $e')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -602,7 +681,19 @@ class _ReportCommentLinkState extends State<_ReportCommentLink> {
       future: _myUserId,
       builder: (context, snapshot) {
         final myId = snapshot.data;
-        if (myId == null || myId == widget.comment.userId) return const SizedBox.shrink();
+        if (myId == null) return const SizedBox.shrink();
+        if (myId == widget.comment.userId) {
+          return GestureDetector(
+            onTap: _confirmDelete,
+            child: Text(
+              'Delete',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: widget.fontSize,
+                color: AppColors.danger,
+              ),
+            ),
+          );
+        }
         return GestureDetector(
           onTap: () => showReportSheet(
             context,

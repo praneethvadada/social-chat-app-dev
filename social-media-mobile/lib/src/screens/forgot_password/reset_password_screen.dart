@@ -6,10 +6,12 @@ import '../../services/api_service.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String email;
+  final String otp;
 
   const ResetPasswordScreen({
     super.key,
     required this.email,
+    required this.otp,
   });
 
   @override
@@ -78,6 +80,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
     try {
       await ApiService.resetPassword(
         email: widget.email,
+        otp: widget.otp,
         newPassword: _passwordCtrl.text,
       );
       

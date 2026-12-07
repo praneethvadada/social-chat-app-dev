@@ -261,6 +261,19 @@ public class UserProfileController {
      * Called by auth-service after a username/full-name change, and usable as a
      * manual self-heal. Service-to-service (permitted without a user JWT).
      */
+    @PostMapping("/internal/user/{userId}/deletion-pending/{pending}")
+    public ResponseEntity<Void> setDeletionPending(@PathVariable Long userId, @PathVariable boolean pending) {
+        userProfileService.setDeletionPending(userId, pending);
+        return ResponseEntity.ok().build();
+    }
+
+    @DeleteMapping("/internal/user/{userId}")
+    public ResponseEntity<Void> deleteUserProfileInternal(@PathVariable Long userId) {
+        // Service-to-service only (X-Internal-Secret): used by auth-service's scheduled purge, which has no user token.
+        userProfileService.deleteUserProfile(userId);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/internal/reconcile/{userId}")
     public ResponseEntity<Void> reconcile(@PathVariable Long userId) {
         userProfileService.reconcileFromAuth(userId);

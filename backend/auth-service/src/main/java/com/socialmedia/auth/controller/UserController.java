@@ -106,6 +106,7 @@ public class UserController {
     @GetMapping("/{userId}/summary")
     public ResponseEntity<Map<String, Object>> getUserSummary(@PathVariable Long userId) {
         return userRepository.findById(userId)
+                .filter(u -> u.getDeletionScheduledAt() == null) // hidden during the 7-day deletion window
                 .map(u -> ResponseEntity.ok(toSummary(u)))
                 .orElseGet(() -> ResponseEntity.notFound().build());
     }
@@ -118,6 +119,7 @@ public class UserController {
         }
         java.util.List<Map<String, Object>> result = new java.util.ArrayList<>();
         for (User u : userRepository.findAllById(userIds)) {
+            if (u.getDeletionScheduledAt() != null) continue; // hidden during the 7-day deletion window
             result.add(toSummary(u));
         }
         return ResponseEntity.ok(result);

@@ -17,6 +17,15 @@ import '../models/security_event.dart';
 import '../database/database_helper.dart';
 import 'device_identity_service.dart';
 
+/// Login reached an account that is inside its 7-day deletion window.
+/// The app asks the user whether to restore it, then logs in again with restoreAccount: true.
+class AccountPendingDeletionException implements Exception {
+  final String message;
+  AccountPendingDeletionException(this.message);
+  @override
+  String toString() => message;
+}
+
 class ApiService {
   /// Delete a notification by its ID
   static Future<void> deleteNotification(String notificationId) async {
@@ -1001,7 +1010,7 @@ class ApiService {
     throw Exception(message);
   }
 
-  static Future<Map<String, dynamic>> login(String emailOrUsername, String password) async {
+  static Future<Map<String, dynamic>> login(String emailOrUsername, String password, {bool restoreAccount = false}) async {
     print('\n========== MOBILE APP LOGIN ==========');
     print('Email/Username: $emailOrUsername');
 
@@ -1021,6 +1030,7 @@ class ApiService {
         if (isEmail || isPhoneLike) 'identifier': trimmed else 'username': trimmed,
         'password': password,
         'deviceInfo': deviceInfo,
+        if (restoreAccount) 'restoreAccount': true,
       }),
     );
 
@@ -1055,6 +1065,8 @@ class ApiService {
         print('Stored successfully');
       }
       return data;
+    } else if (response.statusCode == 409 && response.body.contains('ACCOUNT_PENDING_DELETION')) {
+      throw AccountPendingDeletionException(_extractErrorMessage(response, 'This account is scheduled for deletion.'));
     } else {
       final fallback = (response.statusCode == 401 || response.statusCode == 403 || response.statusCode == 400)
           ? 'Invalid email or password'
@@ -1458,6 +1470,7 @@ class ApiService {
   /// Reset password with email and new password
   static Future<Map<String, dynamic>> resetPassword({
     required String email,
+    required String otp,
     required String newPassword,
   }) async {
     final response = await http.post(
@@ -1465,6 +1478,7 @@ class ApiService {
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
         'email': email,
+        'otp': otp,
         'newPassword': newPassword,
       }),
     );
@@ -1503,47 +1517,38 @@ class ApiService {
     }
   }
 
-  /// Delete user account
-  static Future<void> deleteAccount(String password) async {
-    final email = await getEmail();
-    if (email == null) throw Exception('Email not found');
-
-    // 🔴 FIX: Include JWT token in Authorization header
+  /// Step 1 of deleting an account: checks the password and emails a 4-digit code.
+  static Future<void> requestAccountDeletionOtp(String password) async {
     final token = await getToken();
-    final headers = {
-      'Content-Type': 'application/json',
-    };
-    if (token != null) {
-      headers['Authorization'] = 'Bearer $token';
+    final response = await http.post(
+      Uri.parse('$baseUrl/auth/account/delete/request-otp'),
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'password': password}),
+    );
+    if (response.statusCode != 200) {
+      throw Exception(_extractErrorMessage(response, 'Could not send the confirmation code'));
     }
+  }
 
+  /// Step 2: password + emailed code. The account is scheduled for deletion in 7 days (not erased yet).
+  static Future<void> deleteAccount(String password, String otp) async {
+    final token = await getToken();
     final response = await http.delete(
       Uri.parse('$baseUrl/auth/account'),
-      headers: headers,
-      body: jsonEncode({
-        'email': email,
-        'password': password,
-      }),
+      headers: {
+        'Content-Type': 'application/json',
+        if (token != null) 'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({'password': password, 'otp': otp}),
     );
-
     if (response.statusCode == 200) {
-      // Clear local storage after successful deletion
       await clearSession();
       return;
-    } else if (response.statusCode == 401) {
-      throw Exception('Invalid password');
-    } else if (response.statusCode == 404) {
-      throw Exception('User not found');
-    } else {
-      final body = response.body;
-      try {
-        final json = jsonDecode(body);
-        final message = json['error'] ?? json['message'] ?? 'Failed to delete account';
-        throw Exception(message);
-      } catch (e) {
-        throw Exception('Failed to delete account');
-      }
     }
+    throw Exception(_extractErrorMessage(response, 'Failed to delete account'));
   }
 
   static Future<Map<String, dynamic>> getMyProfile() async {
@@ -1857,12 +1862,12 @@ class ApiService {
     return false;
   }
 
-  static Future<List<Map<String, dynamic>>> getFollowers(int userId) async {
+  static Future<List<Map<String, dynamic>>> getFollowers(int userId, {int size = 20}) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
     final response = await http.get(
-      Uri.parse('$baseUrl/social/followers/user/$userId'),
+      Uri.parse('$baseUrl/social/followers/user/$userId?size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
 
@@ -1882,12 +1887,12 @@ class ApiService {
     }
   }
 
-  static Future<List<Map<String, dynamic>>> getFollowing(int userId) async {
+  static Future<List<Map<String, dynamic>>> getFollowing(int userId, {int size = 20}) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
     final response = await http.get(
-      Uri.parse('$baseUrl/social/followers/user/$userId/following'),
+      Uri.parse('$baseUrl/social/followers/user/$userId/following?size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
 

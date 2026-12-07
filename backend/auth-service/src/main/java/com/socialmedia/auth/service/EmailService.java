@@ -221,6 +221,35 @@ public class EmailService {
     }
     
     @Async
+    public void sendAccountDeletionOtpEmail(String toEmail, String otp) {
+        if (!mailEnabled) {
+            log.warn("Email is disabled, so the account-deletion code for {} was not sent.", toEmail);
+            return;
+        }
+        try {
+            SimpleMailMessage message = new SimpleMailMessage();
+            message.setFrom(fromEmail);
+            message.setTo(toEmail);
+            message.setSubject("Confirm account deletion - Revolution Chat");
+            message.setText(String.format("""
+                Hi,
+
+                Someone asked to delete your Revolution Chat account. To confirm, enter this code in the app:
+
+                %s
+
+                This code expires in 10 minutes. Your account is NOT deleted right away: you will have 7 days to change your mind and log in again to restore it.
+
+                If this wasn't you, do not share this code, and change your password.
+
+                Revolution Chat Team
+                """, otp));
+            mailSender.send(message);
+        } catch (Exception e) {
+            log.error("Failed to send account-deletion code to: {}", toEmail, e);
+        }
+    }
+
     public void sendOtpEmail(String toEmail, String otp) {
         if (!mailEnabled) {
             if (!devLogOtp) { // production safety: an OTP in a log file is an account takeover waiting to happen

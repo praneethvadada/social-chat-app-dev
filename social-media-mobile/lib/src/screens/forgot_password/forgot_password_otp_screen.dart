@@ -111,6 +111,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
             MaterialPageRoute(
               builder: (context) => ResetPasswordScreen(
                 email: widget.email,
+                otp: otp,
               ),
             ),
           );

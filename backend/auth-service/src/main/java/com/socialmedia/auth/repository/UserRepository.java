@@ -8,6 +8,8 @@ import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
+    java.util.List<User> findByDeletionScheduledAtLessThanEqual(java.time.LocalDateTime t);
+    java.util.List<User> findByDeletionScheduledAtBetween(java.time.LocalDateTime from, java.time.LocalDateTime to);
     Optional<User> findByUsername(String username);
     Optional<User> findByEmail(String email);
     Optional<User> findByPhoneNumber(String phoneNumber);

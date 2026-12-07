@@ -21,7 +21,8 @@ public class OtpVerification {
         /** Signup email verification AND linking a verified email to an existing account — see AccountLinkingController's own doc comment on why these share one purpose. */
         EMAIL_VERIFICATION,
         PASSWORD_RESET,
-        TWO_FACTOR_AUTH
+        TWO_FACTOR_AUTH,
+        ACCOUNT_DELETION
     }
 
     @Id

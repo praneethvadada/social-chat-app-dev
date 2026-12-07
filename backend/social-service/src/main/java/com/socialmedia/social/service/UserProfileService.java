@@ -65,6 +65,7 @@ public class UserProfileService {
             return mapToResponse(updatedProfile, userId);
         }
         
+        if (isDeletionPending(userId)) throw new RuntimeException("Profile not found");
         System.out.println("\n[PROFILE DOES NOT EXIST - CREATING NEW]");
         // Profile doesn't exist, create new one
         profile = new UserProfile();
@@ -106,6 +107,7 @@ public class UserProfileService {
         
         UserProfile profile = userProfileRepository.findByUserId(userId)
                 .orElseGet(() -> {
+                    if (isDeletionPending(userId)) throw new RuntimeException("Profile not found");
                     System.out.println("Profile not found, auto-creating with placeholder");
                     // Auto-create profile if it doesn't exist
                     UserProfile newProfile = new UserProfile();
@@ -177,6 +179,7 @@ public class UserProfileService {
             return mapToResponseWithStats(profile, userId);
         }
         
+        if (isDeletionPending(userId)) throw new RuntimeException("Profile not found");
         // Profile doesn't exist, create a new one with placeholder data
         // This will be updated by user via edit profile
         UserProfile newProfile = new UserProfile();
@@ -452,8 +455,8 @@ public class UserProfileService {
         System.out.println("Deleting profile for user ID: " + userId);
         
         try {
-            UserProfile profile = userProfileRepository.findByUserId(userId)
-                .orElseThrow(() -> new RuntimeException("Profile not found for user: " + userId));
+            // A profile hidden by the 7-day window is not visible to JPA; the purge works on rows directly.
+            UserProfile profile = userProfileRepository.findByUserId(userId).orElse(null);
             
             // The database has no foreign-key cascades for these tables, so everything the user left behind
             // (their posts and everything under them, plus their likes/comments/saves on other people's posts)
@@ -470,7 +473,10 @@ public class UserProfileService {
             
             // Finally delete the profile
             System.out.println("Deleting user profile: " + userId);
-            userProfileRepository.delete(profile);
+            if (profile != null) {
+                userProfileRepository.delete(profile);
+            }
+            exec("DELETE FROM user_profiles WHERE id = :u", userId);
             
             System.out.println("Successfully deleted user profile: " + userId);
         } catch (Exception e) {
@@ -482,6 +488,26 @@ public class UserProfileService {
 
     @jakarta.persistence.PersistenceContext
     private jakarta.persistence.EntityManager entityManager;
+
+    /** True while the account is in its 7-day deletion window (the profile row is hidden from JPA, so it must not be re-created). */
+    private boolean isDeletionPending(Long userId) {
+        Number n = (Number) entityManager.createNativeQuery("SELECT COUNT(*) FROM user_profiles WHERE id = :u AND deletion_pending = 1")
+                .setParameter("u", userId).getSingleResult();
+        return n.longValue() > 0;
+    }
+
+    /** Account deletion window opened: hide the profile and everything it posted (reversible, nothing is deleted). */
+    @Transactional
+    public void setDeletionPending(Long userId, boolean pending) {
+        String from = pending ? "VISIBLE" : "DEL_PENDING";
+        String to = pending ? "DEL_PENDING" : "VISIBLE";
+        for (String t : new String[]{"posts", "comments", "statuses"}) {
+            entityManager.createNativeQuery("UPDATE " + t + " SET moderation_status = '" + to + "' WHERE user_id = :u AND moderation_status = '" + from + "'")
+                    .setParameter("u", userId).executeUpdate();
+        }
+        entityManager.createNativeQuery("UPDATE user_profiles SET deletion_pending = :p WHERE id = :u")
+                .setParameter("p", pending ? 1 : 0).setParameter("u", userId).executeUpdate();
+    }
 
     private int exec(String sql, Long userId) {
         return entityManager.createNativeQuery(sql).setParameter("u", userId).executeUpdate();

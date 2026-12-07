@@ -35,7 +35,8 @@ public class AuthApiException extends RuntimeException {
         DEVICE_UNKNOWN,
         TWO_FA_NOT_ENABLED,
         INVALID_PASSWORD,
-        INVALID_2FA_METHOD
+        INVALID_2FA_METHOD,
+        ACCOUNT_PENDING_DELETION
     }
 
     private final ErrorCode errorCode;

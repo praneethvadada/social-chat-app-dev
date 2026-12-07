@@ -39,16 +39,28 @@ class Comment {
 
   factory Comment.fromJson(Map<String, dynamic> json) {
     return Comment(
-      id: json['id'] is int ? json['id'] as int : int.tryParse(json['id']?.toString() ?? '') ?? 0,
-      postId: json['postId'] is int ? json['postId'] as int : int.tryParse(json['postId']?.toString() ?? '') ?? 0,
-      userId: json['userId'] is int ? json['userId'] as int : int.tryParse(json['userId']?.toString() ?? '') ?? 0,
+      id: json['id'] is int
+          ? json['id'] as int
+          : int.tryParse(json['id']?.toString() ?? '') ?? 0,
+      postId: json['postId'] is int
+          ? json['postId'] as int
+          : int.tryParse(json['postId']?.toString() ?? '') ?? 0,
+      userId: json['userId'] is int
+          ? json['userId'] as int
+          : int.tryParse(json['userId']?.toString() ?? '') ?? 0,
       authorName: json['authorName']?.toString() ?? 'User',
       authorProfilePictureUrl: json['authorProfilePictureUrl']?.toString(),
       content: json['content']?.toString() ?? '',
       createdAt: TimestampParser.parseDynamic(json['createdAt']),
-      likes: json['likes'] is int ? json['likes'] as int : int.tryParse(json['likes']?.toString() ?? '') ?? 0,
-      isLikedByCurrentUser: json['likedByCurrentUser'] == true || json['isLikedByCurrentUser'] == true,
-      replies: (json['replies'] as List?)?.map((r) => Comment.fromJson(r as Map<String, dynamic>)).toList() ?? [],
+      likes: int.tryParse(
+              (json['likesCount'] ?? json['likes'])?.toString() ?? '') ??
+          0,
+      isLikedByCurrentUser: json['likedByCurrentUser'] == true ||
+          json['isLikedByCurrentUser'] == true,
+      replies: (json['replies'] as List?)
+              ?.map((r) => Comment.fromJson(r as Map<String, dynamic>))
+              .toList() ??
+          [],
     );
   }
 }

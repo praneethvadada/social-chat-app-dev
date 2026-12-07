@@ -97,6 +97,19 @@ public class User {
     
     @Column
     private LocalDateTime lastLogin;
+
+    /** When set, the account is in its 7-day "deleted, can still come back" window and is purged at this time. */
+    @Column
+    private LocalDateTime deletionScheduledAt;
+
+    /** True once the "2 days left" reminder email was sent for the current deletion window. */
+    @Column
+    private Boolean deletionReminderSent;
+
+    public LocalDateTime getDeletionScheduledAt() { return deletionScheduledAt; }
+    public void setDeletionScheduledAt(LocalDateTime v) { this.deletionScheduledAt = v; }
+    public Boolean getDeletionReminderSent() { return deletionReminderSent; }
+    public void setDeletionReminderSent(Boolean v) { this.deletionReminderSent = v; }
     
     // Firebase Cloud Messaging token for push notifications
     @Column(length = 500)

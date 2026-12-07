@@ -19,7 +19,7 @@ import java.time.ZoneId;
 @Entity
 @Table(name = "statuses")
 // Moderation: removed stories vanish from every JPA query; admin reads use native SQL.
-@SQLRestriction("moderation_status <> 'REMOVED'")
+@SQLRestriction("moderation_status NOT IN ('REMOVED', 'DEL_PENDING')")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

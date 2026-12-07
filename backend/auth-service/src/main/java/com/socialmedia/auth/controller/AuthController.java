@@ -40,6 +40,11 @@ public class AuthController {
     private final AuthService authService;
     private final IpRateLimiter ipRateLimiter;
 
+    // Many real users share one public IP (offices, colleges, mobile-carrier NAT), so this per-IP cap must be far
+    // higher than the OTP one. Password guessing on a single account is limited separately (lockout per account).
+    @org.springframework.beans.factory.annotation.Value("${login.ip-rate-limit-per-hour:600}")
+    private int loginIpLimitPerHour;
+
     public AuthController(AuthService authService, IpRateLimiter ipRateLimiter) {
         this.authService = authService;
         this.ipRateLimiter = ipRateLimiter;
@@ -108,7 +113,7 @@ public class AuthController {
         // that gap; reuses the same component/style as PhoneAuthController's
         // enforceIpRateLimit, keyed separately so it doesn't share a bucket
         // with unrelated phone-OTP-send traffic from the same IP.
-        if (!ipRateLimiter.allow("login:" + clientIp(httpRequest))) {
+        if (!ipRateLimiter.allow("login:" + clientIp(httpRequest), loginIpLimitPerHour)) {
             throw new AuthApiException(AuthApiException.ErrorCode.OTP_RATE_LIMIT_EXCEEDED,
                     "Too many login attempts from this network. Please try again later.", HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -160,7 +165,7 @@ public class AuthController {
         // per-code guess cap — without this, an attacker who already has a
         // stolen-but-correct password could keep calling /login to mint a
         // fresh challengeToken (and fresh 5-guess OTP budget) indefinitely.
-        if (!ipRateLimiter.allow("2fa-verify:" + clientIp(httpRequest))) {
+        if (!ipRateLimiter.allow("2fa-verify:" + clientIp(httpRequest), loginIpLimitPerHour)) {
             throw new AuthApiException(AuthApiException.ErrorCode.OTP_RATE_LIMIT_EXCEEDED,
                     "Too many attempts from this network. Please try again later.", HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -183,7 +188,7 @@ public class AuthController {
                                                                     HttpServletRequest httpRequest) {
         // Same reasoning as the 2FA-verify rate limit above — this is the
         // other endpoint a stolen challengeToken could be hammered against.
-        if (!ipRateLimiter.allow("web-session-confirm:" + clientIp(httpRequest))) {
+        if (!ipRateLimiter.allow("web-session-confirm:" + clientIp(httpRequest), loginIpLimitPerHour)) {
             throw new AuthApiException(AuthApiException.ErrorCode.OTP_RATE_LIMIT_EXCEEDED,
                     "Too many attempts from this network. Please try again later.", HttpStatus.TOO_MANY_REQUESTS);
         }
@@ -280,8 +285,25 @@ public class AuthController {
         }
         String password = request.get("password");
         String otp = request.get("otp");
-        authService.deleteAccount(userId, password, otp);
-        return ResponseEntity.ok(Map.of("message", "Account deleted successfully"));
+        java.time.LocalDateTime when = authService.deleteAccount(userId, password, otp);
+        return ResponseEntity.ok(Map.of(
+                "message", "Your account is scheduled for deletion. Log in within 7 days to restore it.",
+                "scheduledFor", when.toString()));
+    }
+
+    @Operation(summary = "Send the account-deletion confirmation code", description = "Checks the password and emails a 4-digit code.")
+    @PostMapping("/account/delete/request-otp")
+    public ResponseEntity<?> requestAccountDeletionOtp(
+            @RequestBody Map<String, String> request,
+            @RequestAttribute(value = "userId", required = false) Long userId) {
+        if (userId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        if (!ipRateLimiter.allow("delete-otp:" + userId, 5)) {
+            return ResponseEntity.status(429).body(Map.of("message", "Too many code requests. Please try again later."));
+        }
+        authService.requestAccountDeletionOtp(userId, request.get("password"));
+        return ResponseEntity.ok(Map.of("message", "We emailed you a confirmation code"));
     }
 
     // Mirrors PhoneAuthController.enforceIpRateLimit's own X-Forwarded-For handling.

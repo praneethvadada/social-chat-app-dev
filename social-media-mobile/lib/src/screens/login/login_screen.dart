@@ -102,7 +102,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
       ref.read(postProvider.notifier).clearPosts();
       provider.Provider.of<ChatStore>(context, listen: false).clear();
 
-      var result = await ApiService.login(identifier, _passCtrl.text);
+      Map<String, dynamic> result;
+      try {
+        result = await ApiService.login(identifier, _passCtrl.text);
+      } on AccountPendingDeletionException catch (e) {
+        // Right password, but the account is inside its 7-day deletion window: ask before bringing it back.
+        if (!mounted) return;
+        final restore = await showDialog<bool>(
+          context: context,
+          barrierDismissible: false,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Welcome back!'),
+            content: Text('${e.message}\n\nRestoring keeps everything exactly as you left it. '
+                'If you do nothing, the account is permanently deleted when the date passes.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('No, keep deleting')),
+              ElevatedButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('Yes, restore my account')),
+            ],
+          ),
+        );
+        if (restore != true) {
+          snack.showSnackBar(const SnackBar(content: Text('Your account will still be deleted on the scheduled date.')));
+          return;
+        }
+        result = await ApiService.login(identifier, _passCtrl.text, restoreAccount: true);
+        snack.showSnackBar(const SnackBar(content: Text('Account restored. Welcome back!')));
+      }
 
       // Phase 7: correct credentials, but the account has 2FA enabled — no
       // session was created yet (see ApiService.login/AuthService.login on
