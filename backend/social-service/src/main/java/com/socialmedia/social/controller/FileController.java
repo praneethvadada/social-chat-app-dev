@@ -29,7 +29,8 @@ public class FileController {
             @RequestAttribute(value = "userId", required = false) Long userId) {
         
         System.out.println("[FILE UPLOAD] Uploading file for userId: " + userId);
-        String s3Key = s3StorageService.storeFile(file);
+        if (file == null || file.isEmpty()) { return ResponseEntity.badRequest().build(); }
+        String s3Key = s3StorageService.storeFile(file, userId);
         
         // Construct full S3 URL from the key
         String fullUrl = String.format("https://%s.s3.%s.amazonaws.com/%s", 
@@ -48,6 +49,10 @@ public class FileController {
             @RequestAttribute(value = "userId", required = false) Long userId) {
         
         System.out.println("[FILE DELETE] Deleting file for userId: " + userId);
+        // Only the uploader may delete a file (previously any signed-in user could delete any file in the bucket).
+        if (!s3StorageService.isS3Url(fileUrl) || !s3StorageService.isOwnedBy(fileUrl, userId)) {
+            return ResponseEntity.status(403).build();
+        }
         s3StorageService.deleteFile(fileUrl);
         return ResponseEntity.noContent().build();
     }

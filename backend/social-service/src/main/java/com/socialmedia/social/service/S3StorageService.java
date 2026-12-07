@@ -30,7 +30,30 @@ public class S3StorageService {
     @Value("${aws.s3.region}")
     private String region;
 
+    private static final java.util.Map<String, String> ALLOWED_TYPES = java.util.Map.ofEntries(
+            java.util.Map.entry(".jpg", "image/jpeg"), java.util.Map.entry(".jpeg", "image/jpeg"), java.util.Map.entry(".png", "image/png"),
+            java.util.Map.entry(".gif", "image/gif"), java.util.Map.entry(".webp", "image/webp"), java.util.Map.entry(".heic", "image/heic"),
+            java.util.Map.entry(".mp4", "video/mp4"), java.util.Map.entry(".mov", "video/quicktime"), java.util.Map.entry(".webm", "video/webm"),
+            java.util.Map.entry(".3gp", "video/3gpp"), java.util.Map.entry(".mkv", "video/x-matroska"),
+            java.util.Map.entry(".m4a", "audio/mp4"), java.util.Map.entry(".aac", "audio/aac"), java.util.Map.entry(".mp3", "audio/mpeg"),
+            java.util.Map.entry(".wav", "audio/wav"), java.util.Map.entry(".ogg", "audio/ogg"), java.util.Map.entry(".opus", "audio/opus"),
+            java.util.Map.entry(".amr", "audio/amr"),
+            java.util.Map.entry(".pdf", "application/pdf"), java.util.Map.entry(".txt", "text/plain"),
+            java.util.Map.entry(".doc", "application/msword"),
+            java.util.Map.entry(".docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            java.util.Map.entry(".xls", "application/vnd.ms-excel"),
+            java.util.Map.entry(".xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            java.util.Map.entry(".ppt", "application/vnd.ms-powerpoint"),
+            java.util.Map.entry(".pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+            java.util.Map.entry(".zip", "application/zip"), java.util.Map.entry(".heif", "image/heif"),
+            java.util.Map.entry(".3gpp", "video/3gpp"), java.util.Map.entry(".csv", "text/csv"), java.util.Map.entry(".rtf", "application/rtf"));
+
     public String storeFile(MultipartFile file) {
+        return storeFile(file, null);
+    }
+
+    /** Stores the upload after checking its extension against an allowlist; the content type is set from the extension, never trusted from the client. */
+    public String storeFile(MultipartFile file, Long ownerUserId) {
         String originalFileName = StringUtils.cleanPath(file.getOriginalFilename());
         
         try {
@@ -41,23 +64,24 @@ public class S3StorageService {
             // Extract file extension
             String fileExtension = "";
             if (originalFileName.contains(".")) {
-                fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
+                fileExtension = originalFileName.substring(originalFileName.lastIndexOf(".")).toLowerCase();
+            }
+            if (!ALLOWED_TYPES.containsKey(fileExtension)) {
+                throw new IllegalArgumentException("This file type is not allowed");
             }
             
             // Generate unique filename
             String uniqueFileName = UUID.randomUUID().toString() + fileExtension;
             
             // Determine content type
-            String contentType = file.getContentType();
-            if (contentType == null || contentType.isEmpty()) {
-                contentType = "application/octet-stream";
-            }
+            String contentType = ALLOWED_TYPES.get(fileExtension);
             
             // Upload to S3
             PutObjectRequest putObjectRequest = PutObjectRequest.builder()
                     .bucket(bucketName)
                     .key(uniqueFileName)
                     .contentType(contentType)
+                    .metadata(ownerUserId == null ? java.util.Map.of() : java.util.Map.of("owner", String.valueOf(ownerUserId)))
                     .build();
             
             s3Client.putObject(putObjectRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
@@ -69,6 +93,16 @@ public class S3StorageService {
         } catch (IOException ex) {
             log.error("Could not store file " + originalFileName, ex);
             throw new RuntimeException("Could not store file " + originalFileName + ". Please try again!", ex);
+        }
+    }
+
+    /** True only if the object was uploaded by this user (recorded as owner metadata at upload). Older files have no owner and are not deletable here. */
+    public boolean isOwnedBy(String fileUrl, Long userId) {
+        try {
+            var head = s3Client.headObject(HeadObjectRequest.builder().bucket(bucketName).key(extractFileNameFromUrl(fileUrl)).build());
+            return userId != null && String.valueOf(userId).equals(head.metadata().get("owner"));
+        } catch (Exception e) {
+            return false;
         }
     }
 

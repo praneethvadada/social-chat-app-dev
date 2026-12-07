@@ -455,9 +455,11 @@ public class UserProfileService {
             UserProfile profile = userProfileRepository.findByUserId(userId)
                 .orElseThrow(() -> new RuntimeException("Profile not found for user: " + userId));
             
-            // Delete all posts by this user (cascade will handle likes, comments, etc.)
-            System.out.println("Deleting posts for user: " + userId);
-            postRepository.deleteByUserProfileId(profile.getId());
+            // The database has no foreign-key cascades for these tables, so everything the user left behind
+            // (their posts and everything under them, plus their likes/comments/saves on other people's posts)
+            // is removed explicitly, and the counts on other people's posts are corrected.
+            System.out.println("Deleting content for user: " + userId);
+            purgeUserContent(userId);
             
             // Delete all follower relationships (both following and followers)
             System.out.println("Deleting follower relationships for user: " + userId);
@@ -476,5 +478,70 @@ public class UserProfileService {
             e.printStackTrace();
             throw new RuntimeException("Failed to delete user profile: " + e.getMessage());
         }
+    }
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
+    private int exec(String sql, Long userId) {
+        return entityManager.createNativeQuery(sql).setParameter("u", userId).executeUpdate();
+    }
+
+    private int execIds(String sql, List<Long> ids) {
+        return entityManager.createNativeQuery(sql).setParameter("ids", ids).executeUpdate();
+    }
+
+    /** Removes all content owned by the user, in dependency order. Runs inside deleteUserProfile's transaction. */
+    private void purgeUserContent(Long userId) {
+        // Post ids are loaded first: the like-count trigger updates `posts`, and MySQL refuses a statement that
+        // both fires that trigger and reads `posts` in a subquery (error 1442).
+        @SuppressWarnings("unchecked")
+        List<Number> idRows = entityManager.createNativeQuery("SELECT id FROM posts WHERE user_id = :u")
+                .setParameter("u", userId).getResultList();
+        List<Long> ids = idRows.stream().map(Number::longValue).collect(java.util.stream.Collectors.toList());
+        if (!ids.isEmpty()) {
+            execIds("DELETE FROM likes WHERE target_type = 'COMMENT' AND target_id IN (SELECT id FROM comments WHERE post_id IN (:ids))", ids);
+            execIds("DELETE FROM likes WHERE target_type = 'POST' AND target_id IN (:ids)", ids);
+            execIds("DELETE FROM comments WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM saves WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM shares WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM poll_votes WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM poll_options WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM event_rsvps WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM post_images WHERE post_id IN (:ids)", ids);
+            execIds("DELETE FROM notifications WHERE type IN ('LIKE', 'COMMENT') AND target_id IN (:ids)", ids);
+            execIds("DELETE FROM posts WHERE id IN (:ids)", ids);
+        }
+
+        // 2. The user's own activity on other people's posts.
+        exec("DELETE FROM likes WHERE user_id = :u AND target_type = 'POST'", userId); // like-count trigger lowers the counts
+        // Likes the user gave to comments: lower those comments' counters first.
+        exec("UPDATE comments c JOIN likes l ON l.target_type = 'COMMENT' AND l.target_id = c.id AND l.user_id = :u "
+                + "SET c.likes_count = CASE WHEN c.likes_count > 0 THEN c.likes_count - 1 ELSE 0 END", userId);
+        exec("DELETE FROM likes WHERE user_id = :u AND target_type = 'COMMENT'", userId);
+        // The user's comments (and replies under them) on other posts: delete, then recompute those posts' counts.
+        List<?> affected = entityManager.createNativeQuery(
+                "SELECT DISTINCT post_id FROM comments WHERE user_id = :u OR parent_comment_id IN (SELECT id FROM comments WHERE user_id = :u)")
+                .setParameter("u", userId).getResultList();
+        exec("DELETE FROM likes WHERE target_type = 'COMMENT' AND target_id IN (SELECT id FROM (SELECT id FROM comments WHERE user_id = :u OR parent_comment_id IN (SELECT id FROM comments WHERE user_id = :u)) x)", userId);
+        exec("DELETE FROM comments WHERE parent_comment_id IN (SELECT id FROM (SELECT id FROM comments WHERE user_id = :u) y)", userId);
+        exec("DELETE FROM comments WHERE user_id = :u", userId);
+        for (Object pid : affected) {
+            entityManager.createNativeQuery("UPDATE posts SET comments_count = (SELECT COUNT(*) FROM comments WHERE post_id = :p) WHERE id = :p")
+                    .setParameter("p", ((Number) pid).longValue()).executeUpdate();
+        }
+        exec("DELETE FROM saves WHERE user_id = :u", userId);
+        exec("DELETE FROM shares WHERE user_id = :u", userId);
+        exec("DELETE FROM poll_votes WHERE user_id = :u", userId);
+        exec("DELETE FROM event_rsvps WHERE user_id = :u", userId);
+
+        // 3. Relationships, notifications and stories.
+        exec("DELETE FROM notifications WHERE user_id = :u OR actor_id = :u", userId);
+        exec("DELETE FROM follow_requests WHERE requester_id = :u OR receiver_id = :u", userId);
+        exec("DELETE FROM close_friends WHERE user_id = :u OR close_friend_user_id = :u", userId);
+        exec("DELETE FROM blocked_users WHERE blocker_id = :u OR blocked_id = :u", userId);
+        exec("DELETE FROM status_views WHERE viewer_id = :u OR status_id IN (SELECT id FROM statuses WHERE user_id = :u)", userId);
+        exec("DELETE FROM status_audience WHERE user_id = :u OR status_id IN (SELECT id FROM statuses WHERE user_id = :u)", userId);
+        exec("DELETE FROM statuses WHERE user_id = :u", userId);
     }
 }

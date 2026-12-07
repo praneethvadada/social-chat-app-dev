@@ -849,6 +849,12 @@ public class AuthService {
         performAccountDeletion(user);
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.web.client.RestTemplate chatsRestTemplate;
+
+    @org.springframework.beans.factory.annotation.Value("${chats.service.url:http://localhost:8083}")
+    private String chatsServiceUrl;
+
     private void performAccountDeletion(User user) {
         Long userId = user.getId();
         logger.info("Deleting account for user ID: {}", userId);
@@ -867,6 +873,16 @@ public class AuthService {
         // this row survives the account's deletion, which is the point: a
         // record that account N requested deletion at time T outlives N.
         securityEventService.record(userId, SecurityEvent.EventType.ACCOUNT_DELETED, null, null, null, null, null);
+
+        // Chat data (messages, memberships, call records) lives in social-chats-service; best-effort like the social call.
+        try {
+            if (chatsRestTemplate != null) {
+                chatsRestTemplate.delete(chatsServiceUrl + "/internal/admin/users/" + userId + "/data");
+                logger.info("Deleted chat data for user ID: {}", userId);
+            }
+        } catch (Exception e) {
+            logger.warn("Failed to delete chat data for user ID {}: {}", userId, e.getMessage());
+        }
 
         // Cleanup auth-side dependent rows first.
         // In production, password_reset_tokens.user_id uses NO ACTION and can block user delete.
