@@ -152,6 +152,8 @@ Future<void> _initializeAppInBackground(ChatStore chatStore) async {
           try {
             NotificationService().initialize();
             print('[BACKGROUND_INIT] ✅ NotificationService initialized');
+            // Already signed in: this is the first moment we know the user is logged in, so ask now (not at launch).
+            FirebaseMessagingService.requestPermissionsAfterLogin();
           } catch (e) {
             print('[BACKGROUND_INIT] ⚠️ NotificationService error: $e');
           }

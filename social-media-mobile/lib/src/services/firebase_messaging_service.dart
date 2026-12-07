@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -78,6 +79,9 @@ class FirebaseMessagingService {
       } else {
         print('[FCM] ℹ️ Already initialized');
       }
+
+      // Ask for the notification permission now that the user is signed in.
+      await requestPermissionsAfterLogin();
 
       // Give Play Services a moment to initialize (especially on real devices)
       print('[FCM] 🔄 Step 2.5: Waiting for Play Services to initialize (2 seconds)...');
@@ -173,8 +177,8 @@ class FirebaseMessagingService {
       // Ensure auto-init is enabled so token generation works after login
       await _firebaseMessaging.setAutoInitEnabled(true);
 
-      // Request notification permissions
-      await _requestNotificationPermissions();
+      // NOTE: the notification permission is deliberately NOT requested here (this runs at app start,
+      // before the user has even signed in). It is requested by requestPermissionsAfterLogin() instead.
 
       // Initialize local notifications (for displaying UI)
       await _initializeLocalNotifications();
@@ -195,6 +199,28 @@ class FirebaseMessagingService {
     } catch (e) {
       print('[FCM] ❌ Error initializing Firebase: $e');
       rethrow;
+    }
+  }
+
+  static bool _permissionAskedThisRun = false;
+
+  /// Asks for the notification permission. Call this right after the user signs in or signs up
+  /// (and for an already-signed-in session), never at app start. The OS / browser only shows its
+  /// dialog while the choice is still undecided, so calling it again is harmless.
+  static Future<void> requestPermissionsAfterLogin() async {
+    if (_permissionAskedThisRun) return;
+    _permissionAskedThisRun = true;
+    try {
+      await _requestNotificationPermissions();
+      if (!kIsWeb) {
+        final androidImpl = _localNotifications
+            .resolvePlatformSpecificImplementation<
+                AndroidFlutterLocalNotificationsPlugin>();
+        final granted = await androidImpl?.requestNotificationsPermission();
+        print('[FCM] 🔐 Android notifications permission granted: $granted');
+      }
+    } catch (e) {
+      print('[FCM] ⚠️ Permission request failed (non-critical): $e');
     }
   }
 
@@ -241,9 +267,9 @@ class FirebaseMessagingService {
       // iOS setup
       const DarwinInitializationSettings iosInitSettings =
           DarwinInitializationSettings(
-        requestAlertPermission: true,
-        requestBadgePermission: true,
-        requestSoundPermission: true,
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
       );
 
       const InitializationSettings initSettings = InitializationSettings(
@@ -256,13 +282,6 @@ class FirebaseMessagingService {
         onDidReceiveNotificationResponse: _handleNotificationTap,
         onDidReceiveBackgroundNotificationResponse: _handleNotificationTap,
       );
-
-      // Explicit Android 13+ runtime permission request (device-level notifications)
-      final androidImpl = _localNotifications
-          .resolvePlatformSpecificImplementation<
-              AndroidFlutterLocalNotificationsPlugin>();
-      final granted = await androidImpl?.requestNotificationsPermission();
-      print('[FCM] 🔐 Android notifications permission granted: $granted');
 
       print('[FCM] ✅ Local notifications initialized');
 
