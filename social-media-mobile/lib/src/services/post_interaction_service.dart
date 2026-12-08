@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'api_service.dart';
 import '../models/comment.dart';
+import 'http_client.dart';
 
 class PostInteractionService {
   static const String baseUrl = ApiService.baseUrl;
@@ -13,7 +14,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[LIKE POST] postId: $postId');
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/likes/post/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -51,7 +52,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[UNLIKE POST] postId: $postId');
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/likes/post/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -89,7 +90,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[SAVE POST] postId: $postId');
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/saves/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -107,7 +108,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[UNSAVE POST] postId: $postId');
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/saves/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -125,7 +126,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[ADD COMMENT] postId: $postId, content: $content');
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/comments'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -150,7 +151,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[GET COMMENTS] postId: $postId');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/comments/post/$postId?page=0&size=50'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -187,7 +188,7 @@ class PostInteractionService {
   static Future<void> deleteComment(int commentId) async {
     final token = await _getToken();
     if (token == null) throw Exception('Not authenticated');
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/comments/$commentId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -203,7 +204,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[LIKE COMMENT] commentId: $commentId');
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/likes/comment/$commentId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -221,7 +222,7 @@ class PostInteractionService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n[UNLIKE COMMENT] commentId: $commentId');
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/likes/comment/$commentId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -241,7 +242,7 @@ class PostInteractionService {
 
     print(
         '\n[REPLY COMMENT] postId: $postId, parentCommentId: $commentId, content: $content');
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/comments'),
       headers: {
         'Authorization': 'Bearer $token',

@@ -9,6 +9,7 @@ import '../../components/mentionable_text.dart';
 import '../../components/report_sheet.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class CommentsScreen extends StatefulWidget {
   final Post post;
@@ -246,8 +247,8 @@ class _CommentsScreenState extends State<CommentsScreen> {
                           radius: 18,
                           backgroundImage:
                               _currentUserProfile?.profilePictureUrl != null
-                                  ? NetworkImage(
-                                      _currentUserProfile!.profilePictureUrl!)
+                                  ? netImage(
+                                      _currentUserProfile!.profilePictureUrl!, w: kImageSmall)
                                   : null,
                           child: _currentUserProfile?.profilePictureUrl == null
                               ? Text(
@@ -378,7 +379,7 @@ class _CommentTileState extends State<_CommentTile> {
                 backgroundColor: theme.colorScheme.primary,
                 radius: 18,
                 backgroundImage: widget.comment.authorProfilePictureUrl != null
-                    ? NetworkImage(widget.comment.authorProfilePictureUrl!)
+                    ? netImage(widget.comment.authorProfilePictureUrl!, w: kImageSmall)
                     : null,
                 child: widget.comment.authorProfilePictureUrl == null
                     ? Text(
@@ -551,7 +552,7 @@ class _ReplyTileState extends State<_ReplyTile> {
             backgroundColor: theme.colorScheme.primary,
             radius: 14,
             backgroundImage: widget.reply.authorProfilePictureUrl != null
-                ? NetworkImage(widget.reply.authorProfilePictureUrl!)
+                ? netImage(widget.reply.authorProfilePictureUrl!, w: kImageSmall)
                 : null,
             child: widget.reply.authorProfilePictureUrl == null
                 ? Text(

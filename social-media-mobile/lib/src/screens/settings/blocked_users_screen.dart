@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../services/api_service.dart';
 import '../../utils/friendly_error.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class BlockedUsersScreen extends ConsumerStatefulWidget {
   const BlockedUsersScreen({super.key});
@@ -181,7 +182,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
                               leading: CircleAvatar(
                                 backgroundColor: primary,
                                 backgroundImage: profilePicUrl != null && profilePicUrl.isNotEmpty
-                                    ? NetworkImage(profilePicUrl)
+                                    ? netImage(profilePicUrl, w: kImageSmall)
                                     : null,
                                 child: profilePicUrl == null || profilePicUrl.isEmpty
                                     ? Text(

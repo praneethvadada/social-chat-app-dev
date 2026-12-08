@@ -25,6 +25,7 @@ import java.util.Map;
 public class FCMService {
 
     private final RestTemplate restTemplate;
+    private final com.socialmedia.chats.repository.ConversationRepository conversationRepository;
     
     @Value("${auth.service.url:http://localhost:8081}")
     private String authServiceUrl;
@@ -107,7 +108,8 @@ public class FCMService {
             
             // 🔥 CRITICAL: Check message type
             boolean isCall = notificationData.containsKey("type") && "CALL_INVITE".equalsIgnoreCase(notificationData.get("type"));
-            boolean isMessage = notificationData.containsKey("type") && "new_message".equalsIgnoreCase(notificationData.get("type"));
+            boolean isMessage = notificationData.containsKey("type")
+                    && ("new_message".equalsIgnoreCase(notificationData.get("type")) || "new_group_message".equalsIgnoreCase(notificationData.get("type")));
 
             Message.Builder messageBuilder = Message.builder()
                     .setToken(token)
@@ -167,7 +169,10 @@ public class FCMService {
             String senderName = getUserUsername(senderId);
             if (senderName == null) return;
 
-            String preview = messagePreview.length() > 50 
+            if (messagePreview == null || messagePreview.isBlank()) messagePreview = "Sent an attachment";
+            // A shared post is stored as "FORWARDED_POST:<id>|<caption>"; don't show the token.
+            if (messagePreview.startsWith("FORWARDED_POST:")) messagePreview = "Shared a post";
+            String preview = messagePreview.length() > 50
                     ? messagePreview.substring(0, 50) + "..." 
                     : messagePreview;
 
@@ -190,6 +195,41 @@ public class FCMService {
         }
     }
     
+    /**
+     * TRIGGER: New group message. Data-only like 1:1 messages (the app draws the notification);
+     * the tap opens that group. Members who muted the group or set notifications to NONE are skipped.
+     */
+    public void onNewGroupMessage(Long senderId, Long conversationId, String messagePreview, boolean hasMedia,
+                                  List<com.socialmedia.chats.entity.ConversationMember> members) {
+        try {
+            String senderName = getUserUsername(senderId);
+            if (senderName == null) return;
+            String groupName = conversationRepository.findById(conversationId)
+                    .map(c -> c.getName()).filter(n -> n != null && !n.isBlank()).orElse("Group");
+            String text = messagePreview == null || messagePreview.isBlank() ? (hasMedia ? "Sent an attachment" : "") : messagePreview;
+            String preview = text.length() > 50 ? text.substring(0, 50) + "..." : text;
+
+            Map<String, String> data = new HashMap<>();
+            data.put("type", "new_group_message");
+            data.put("conversationId", conversationId.toString());
+            data.put("groupId", conversationId.toString());
+            data.put("groupName", groupName);
+            data.put("senderId", senderId.toString());
+            data.put("senderName", senderName);
+            data.put("messagePreview", senderName + ": " + preview);
+
+            java.time.LocalDateTime now = java.time.LocalDateTime.now();
+            for (com.socialmedia.chats.entity.ConversationMember m : members) {
+                if (m.getUserId().equals(senderId)) continue;
+                if (m.getMutedUntil() != null && m.getMutedUntil().isAfter(now)) continue;
+                if (m.getNotificationLevel() == com.socialmedia.chats.entity.ConversationMember.NotificationLevel.NONE) continue;
+                sendNotificationToUser(m.getUserId(), groupName, senderName + ": " + preview, data);
+            }
+        } catch (Exception e) {
+            log.error("[FCM] Error in onNewGroupMessage: {}", e.getMessage());
+        }
+    }
+
     /**
      * Get user username from auth-service
      */

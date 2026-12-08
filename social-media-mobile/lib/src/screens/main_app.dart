@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as provider;
 import '../state/app_state_manager.dart';
 import '../state/chat_store.dart';
+import '../components/chat_store_select.dart';
 import '../screens/home/home_screen.dart';
 import '../screens/search/search_screen.dart';
 import '../screens/chats/chats_screen.dart';
@@ -68,7 +69,8 @@ class MainApp extends ConsumerWidget {
                 if (constraints.maxWidth >= BreakpointWidths.tablet) {
                   final shell = Row(
                     children: [
-                      provider.Consumer<ChatStore>(
+                      ChatStoreSelect<int>(
+                        select: (s) => s.totalUnreadCount,
                         builder: (context, chatStore, _) {
                           final labelled = constraints.maxWidth >= BreakpointWidths.desktop;
                           final railWidth = !labelled
@@ -108,7 +110,8 @@ class MainApp extends ConsumerWidget {
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: provider.Consumer<ChatStore>(
+                      child: ChatStoreSelect<int>(
+                        select: (s) => s.totalUnreadCount,
                         builder: (context, chatStore, _) {
                           return EmeraldDock(
                             currentIndex: tabIndex,

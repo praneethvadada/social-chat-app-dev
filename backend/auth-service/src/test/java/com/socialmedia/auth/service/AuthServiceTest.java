@@ -329,8 +329,10 @@ class AuthServiceTest {
         when(userRepository.findByEmail(EMAIL)).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("wrong-password", "hashed")).thenReturn(false);
 
-        assertThrows(BadCredentialsException.class, () -> authService.login(request));
+        com.socialmedia.auth.exception.AuthApiException e =
+                assertThrows(com.socialmedia.auth.exception.AuthApiException.class, () -> authService.login(request));
         assertEquals(1, user.getFailedLoginAttempts());
+        assertEquals(4, e.getDetails().get("attemptsLeft"));
     }
 
     // ---- helpers ----

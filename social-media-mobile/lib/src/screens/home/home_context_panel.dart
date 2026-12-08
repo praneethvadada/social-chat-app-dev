@@ -3,6 +3,7 @@ import 'package:provider/provider.dart' as provider;
 import '../../components/avatar_initial.dart';
 import '../../services/api_service.dart';
 import '../../state/chat_store.dart';
+import '../../components/chat_store_select.dart';
 import '../../theme/colors.dart';
 import '../search/hashtag_results_screen.dart';
 
@@ -85,7 +86,13 @@ class _HomeContextPanelState extends State<HomeContextPanel> {
       );
     }
 
-    final onlineFollowing = provider.Consumer<ChatStore>(
+    final onlineFollowing = ChatStoreSelect<String>(
+      messages: false,
+      presence: true,
+      select: (s) => [
+        for (final u in _following)
+          if ((u['userId'] as num?) != null && s.isUserOnline((u['userId'] as num).toInt())) (u['userId'] as num).toInt()
+      ].join(','),
       builder: (context, chatStore, _) {
         final online = _following.where((u) {
           final id = (u['userId'] as num?)?.toInt();

@@ -27,7 +27,7 @@ public class SecurityConfig {
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers("/health", "/actuator/**", "/ws/**",
                                 "/swagger-ui/**", "/api-docs/**", "/swagger-ui.html",
-                                "/profiles/create", "/files/**", "/social/files/**", "/error",
+                                "/profiles/create", "/files/**", "/media/**", "/social/files/**", "/error",
                                 "/blocks/internal/**", "/profiles/internal/**",
                                 "/push/internal/**", "/internal/admin/**").permitAll()  // internal service-to-service calls (chats-service / auth-service)
                 .anyRequest().authenticated()

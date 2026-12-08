@@ -255,7 +255,8 @@ public class AuthService {
     @Transactional(noRollbackFor = {
             com.socialmedia.auth.exception.TwoFactorRequiredException.class,
             com.socialmedia.auth.exception.WebSessionConflictException.class,
-            org.springframework.security.authentication.BadCredentialsException.class})
+            org.springframework.security.authentication.BadCredentialsException.class,
+            AuthApiException.class})
     public AuthResponse login(LoginRequest request, String ipAddress) {
 
         User user;
@@ -283,9 +284,10 @@ public class AuthService {
             }
         }
 
-        // If still not found, throw error
+        // Unknown account: answer exactly like a wrong password on a real one (same attempts-left
+        // countdown and lock), so these messages cannot be used to find out which accounts exist.
         if (user == null) {
-            throw new BadCredentialsException("Invalid credentials");
+            failUnknownIdentifier(request);
         }
 
         if (!user.getAccountNonLocked()) {
@@ -297,7 +299,7 @@ public class AuthService {
                 // trying to get into a locked account, worth knowing about.
                 securityEventService.record(user.getId(), SecurityEvent.EventType.LOGIN_FAILED, null, null,
                         ipAddress, null, Map.of("reason", "account_locked"));
-                throw new RuntimeException("Account is locked due to multiple failed login attempts");
+                throw lockedError(lockEnd(user));
             }
         }
 
@@ -309,11 +311,15 @@ public class AuthService {
             // exactly the "someone's trying my account" signal worth a push.
             securityEventService.record(user.getId(), SecurityEvent.EventType.LOGIN_FAILED, null, null,
                     ipAddress, null, Map.of("reason", "wrong_password"));
-            throw new BadCredentialsException("Invalid credentials");
+            if (!user.getAccountNonLocked()) {
+                throw lockedError(lockEnd(user));
+            }
+            throw wrongPasswordError(MAX_FAILED_ATTEMPTS - user.getFailedLoginAttempts());
         }
 
-        if (user.getFailedLoginAttempts() > 0) {
+        if (user.getFailedLoginAttempts() > 0 || user.getLockedUntil() != null) {
             user.setFailedLoginAttempts(0);
+            user.setLockedUntil(null);
             userRepository.save(user);
         }
 
@@ -664,28 +670,73 @@ public class AuthService {
     private void handleFailedLogin(User user) {
         int attempts = user.getFailedLoginAttempts() + 1;
         user.setFailedLoginAttempts(attempts);
-        
+
         if (attempts >= MAX_FAILED_ATTEMPTS) {
             user.setAccountNonLocked(false);
-            user.setLastLogin(LocalDateTime.now());
+            user.setLockedUntil(LocalDateTime.now().plusMinutes(LOCK_TIME_DURATION));
         }
-        
+
         userRepository.save(user);
     }
 
+    /** When the current lock ends. Accounts locked before locked_until existed kept the lock time in last_login. */
+    private LocalDateTime lockEnd(User user) {
+        if (user.getLockedUntil() != null) return user.getLockedUntil();
+        if (user.getLastLogin() != null) return user.getLastLogin().plusMinutes(LOCK_TIME_DURATION);
+        return LocalDateTime.now();
+    }
+
     private boolean isAccountUnlockTime(User user) {
-        if (user.getLastLogin() == null) {
-            return true;
-        }
-        LocalDateTime lockTime = user.getLastLogin();
-        LocalDateTime unlockTime = lockTime.plusMinutes(LOCK_TIME_DURATION);
-        return LocalDateTime.now().isAfter(unlockTime);
+        return !LocalDateTime.now().isBefore(lockEnd(user));
     }
 
     private void unlockAccount(User user) {
         user.setAccountNonLocked(true);
         user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
         userRepository.save(user);
+    }
+
+    private static AuthApiException wrongPasswordError(int attemptsLeft) {
+        String msg = "Incorrect email/username or password. " + attemptsLeft
+                + (attemptsLeft == 1 ? " attempt" : " attempts") + " left before your account is locked for "
+                + LOCK_TIME_DURATION + " minutes.";
+        return new AuthApiException(AuthApiException.ErrorCode.INVALID_CREDENTIALS, msg, HttpStatus.UNAUTHORIZED,
+                Map.of("attemptsLeft", attemptsLeft, "maxAttempts", MAX_FAILED_ATTEMPTS));
+    }
+
+    private static AuthApiException lockedError(LocalDateTime until) {
+        long seconds = Math.max(1, java.time.Duration.between(LocalDateTime.now(), until).getSeconds());
+        String wait = seconds < 60 ? seconds + (seconds == 1 ? " second" : " seconds")
+                : ((seconds + 59) / 60) + (((seconds + 59) / 60) == 1 ? " minute" : " minutes");
+        String msg = "Your account is locked because of too many wrong passwords. Try again in " + wait
+                + ", or reset your password.";
+        return new AuthApiException(AuthApiException.ErrorCode.ACCOUNT_LOCKED, msg, HttpStatus.LOCKED,
+                Map.of("lockedSeconds", seconds, "attemptsLeft", 0));
+    }
+
+    /** identifier -> {failed count, expiry epoch ms}. In memory: RChat runs one auth instance and has no Redis in production. */
+    private final java.util.concurrent.ConcurrentHashMap<String, long[]> unknownLoginFailures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Same countdown/lock behaviour for identifiers that match no account, so responses do not reveal which accounts exist. */
+    private void failUnknownIdentifier(LoginRequest request) {
+        String id = request.getIdentifier() != null && !request.getIdentifier().isBlank() ? request.getIdentifier()
+                : request.getEmail() != null && !request.getEmail().isBlank() ? request.getEmail() : request.getUsername();
+        if (id == null || id.isBlank()) throw new BadCredentialsException("Invalid credentials");
+        long now = System.currentTimeMillis();
+        if (unknownLoginFailures.size() > 50_000) unknownLoginFailures.values().removeIf(v -> v[1] < now);
+        String key = id.trim().toLowerCase();
+        long[] state = unknownLoginFailures.compute(key, (k, v) -> {
+            if (v == null || v[1] < now) return new long[]{1, now + java.time.Duration.ofHours(24).toMillis()};
+            if (v[0] >= MAX_FAILED_ATTEMPTS) return v; // still locked
+            long c = v[0] + 1;
+            long exp = c >= MAX_FAILED_ATTEMPTS ? now + LOCK_TIME_DURATION * 60_000 : v[1];
+            return new long[]{c, exp};
+        });
+        if (state[0] >= MAX_FAILED_ATTEMPTS) {
+            throw lockedError(LocalDateTime.now().plusSeconds(Math.max(1, (state[1] - now) / 1000)));
+        }
+        throw wrongPasswordError((int) (MAX_FAILED_ATTEMPTS - state[0]));
     }
 
     private void storeRefreshToken(Long userId, String refreshToken) {
@@ -743,6 +794,10 @@ public class AuthService {
         }
 
         user.setPassword(passwordEncoder.encode(newPassword));
+        // A successful reset (proved by the email code) also lifts a wrong-password lock.
+        user.setAccountNonLocked(true);
+        user.setFailedLoginAttempts(0);
+        user.setLockedUntil(null);
         userRepository.save(user);
 
         // Phase 9: the plain-text sendPasswordChangedEmail() call that used

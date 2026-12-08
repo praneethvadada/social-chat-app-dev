@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/media_type.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/report_sheet.dart';
 import '../../models/post.dart';
@@ -8,6 +9,7 @@ import '../followers_list_screen.dart';
 import '../post_detail/post_detail_screen.dart';
 import '../../utils/friendly_error.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class UserProfileScreen extends ConsumerStatefulWidget {
   final int userId;
@@ -470,7 +472,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
                               radius: 54,
                               backgroundImage: _profilePicUrl != null &&
                                       _profilePicUrl!.isNotEmpty
-                                  ? NetworkImage(_profilePicUrl!)
+                                  ? netImage(_profilePicUrl!, w: kImageMedium)
                                   : null,
                               backgroundColor: _profilePicUrl == null ||
                                       _profilePicUrl!.isEmpty
@@ -710,9 +712,9 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
     final hasMedia = post.imageUrls.isNotEmpty;
     final mediaUrl = hasMedia ? post.imageUrls.first : null;
     final isVideo = mediaUrl != null &&
-        (mediaUrl.toLowerCase().endsWith('.mp4') ||
-            mediaUrl.toLowerCase().endsWith('.webm') ||
-            mediaUrl.toLowerCase().endsWith('.mov'));
+        (mediaPath(mediaUrl).endsWith('.mp4') ||
+            mediaPath(mediaUrl).endsWith('.webm') ||
+            mediaPath(mediaUrl).endsWith('.mov'));
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
@@ -741,8 +743,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
                       ),
                     )
                   else
-                    Image.network(
-                      mediaUrl!,
+                    Image(image: netImage(mediaUrl!, w: kImageMedium),
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
                         return Container(

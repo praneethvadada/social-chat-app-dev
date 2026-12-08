@@ -7,6 +7,7 @@ import '../../models/status.dart';
 import '../../services/api_service.dart';
 import '../../services/status_api.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 /// Full-screen status viewer (S1 + S2).
 ///
@@ -126,7 +127,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen>
 
     // Image: wait for the bytes before the clock starts.
     try {
-      await precacheImage(NetworkImage(_status.mediaUrl!), context);
+      await precacheImage(netImage(_status.mediaUrl!, w: kImageLarge), context);
       if (!mounted) return;
       setState(() => _mediaReady = true);
     } catch (_) {
@@ -247,7 +248,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen>
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundImage: v.profilePictureUrl != null
-                              ? NetworkImage(v.profilePictureUrl!)
+                              ? netImage(v.profilePictureUrl!, w: kImageSmall)
                               : null,
                           child: v.profilePictureUrl == null
                               ? Text(v.displayName
@@ -429,7 +430,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen>
                           radius: 18,
                           backgroundColor: Colors.white24,
                           backgroundImage: _group.profilePictureUrl != null
-                              ? NetworkImage(_group.profilePictureUrl!)
+                              ? netImage(_group.profilePictureUrl!, w: kImageSmall)
                               : null,
                           child: _group.profilePictureUrl == null
                               ? Text(
@@ -726,7 +727,7 @@ class _StatusViewerScreenState extends State<StatusViewerScreen>
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Flexible(child: Image.network(_status.mediaUrl!, fit: BoxFit.contain)),
+        Flexible(child: Image(image: netImage(_status.mediaUrl!, w: kImageLarge), fit: BoxFit.contain)),
         if (_status.content != null && _status.content!.isNotEmpty)
           Padding(
             padding: const EdgeInsets.all(16),

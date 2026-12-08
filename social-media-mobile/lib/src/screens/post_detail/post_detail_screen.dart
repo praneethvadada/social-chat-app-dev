@@ -1,5 +1,7 @@
 import 'package:go_router/go_router.dart';
+import '../../utils/media_type.dart';
 import 'package:flutter/material.dart';
+import '../../utils/share_post.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 import 'dart:typed_data';
@@ -12,7 +14,6 @@ import '../fullscreen_media/fullscreen_video_player.dart';
 import '../user_profile_screen.dart';
 import '../../services/api_service.dart';
 import '../../services/post_service.dart';
-import 'package:share_plus/share_plus.dart';
 import '../create_post/create_post_screen.dart';
 import '../../utils/time_utils.dart';
 import '../../state/saved_posts_notifier.dart';
@@ -21,6 +22,7 @@ import '../../components/natural_image.dart';
 import '../../components/post_media_carousel.dart';
 import '../../components/report_sheet.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class PostDetailScreen extends ConsumerStatefulWidget {
   final Post post;
@@ -46,9 +48,9 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
     final hasMedia = widget.post.imageUrls.isNotEmpty;
     final mediaUrl = hasMedia ? widget.post.imageUrls.first : null;
     final isVideo = mediaUrl != null &&
-        (mediaUrl.toLowerCase().endsWith('.mp4') ||
-            mediaUrl.toLowerCase().endsWith('.webm') ||
-            mediaUrl.toLowerCase().endsWith('.mov'));
+        (mediaPath(mediaUrl).endsWith('.mp4') ||
+            mediaPath(mediaUrl).endsWith('.webm') ||
+            mediaPath(mediaUrl).endsWith('.mov'));
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -90,11 +92,10 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
                     child: widget.post.profilePicUrl != null && widget.post.profilePicUrl!.isNotEmpty
                         ? CircleAvatar(
                             radius: 24,
-                            backgroundImage: NetworkImage(
+                            backgroundImage: netImage(
                               widget.post.profilePicUrl!.startsWith('http')
                                   ? widget.post.profilePicUrl!
-                                  : '${ApiConfig.serverUrl}/api/social${widget.post.profilePicUrl}',
-                            ),
+                                  : '${ApiConfig.serverUrl}/api/social${widget.post.profilePicUrl}', w: kImageSmall),
                           )
                         : CircleAvatar(
                             backgroundColor: theme.colorScheme.primary,
@@ -231,7 +232,7 @@ class _MediaDisplay extends StatelessWidget {
   const _MediaDisplay({required this.url});
 
   bool get _isVideo {
-    final lowerUrl = url.toLowerCase();
+    final lowerUrl = mediaPath(url);
     return lowerUrl.endsWith('.mp4') ||
         lowerUrl.endsWith('.webm') ||
         lowerUrl.endsWith('.mov');
@@ -293,7 +294,8 @@ class _MediaDisplay extends StatelessWidget {
     // fixed-400px BoxFit.cover box before. maxHeight is a generous safety
     // cap, not a crop (see NaturalImage's own doc comment).
     return NaturalImage(
-      provider: NetworkImage(url),
+      provider: netImage(url, w: kImageLarge),
+      preview: previewImage(url),
       maxHeight: 500,
     );
   }
@@ -379,8 +381,7 @@ class _PostDetailMenuState extends ConsumerState<_PostDetailMenu> {
           return;
         }
         if (value == 'share') {
-          final text = post.content + (post.imageUrls.isNotEmpty ? '\n${post.imageUrls.first}' : '');
-              await SharePlus.instance.share(ShareParams(text: text));
+          await sharePost(post);
         }
       },
       itemBuilder: (context) {

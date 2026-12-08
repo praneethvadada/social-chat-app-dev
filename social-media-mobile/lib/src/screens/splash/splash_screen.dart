@@ -33,25 +33,23 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     // Decide target up front to avoid showing auth screens when already logged in.
     // If session exists, validate it by fetching profile from server.
     Future<void>(() async {
+      // Logo shows for a short minimum time, in parallel with the session check (not after it).
+      final minSplash = Future.delayed(const Duration(milliseconds: 400));
       final hasSession = await ApiService.hasSession();
-
-      // validateStoredSession only drops the session when the server actually
-      // rejects the token (401/403) or it belongs to a different user. A
-      // timeout, an unreachable backend or a 5xx keeps you logged in - being
-      // offline is not the same as being signed out, and this screen re-runs
-      // on every hot restart.
-      final isValidSession =
-          hasSession ? await ApiService.validateStoredSession() : false;
-      
-      // Short delay to show logo while background init runs
-      await Future.delayed(const Duration(milliseconds: 1200));
+      await minSplash;
       if (!mounted) return;
-      
-      // Use AppStateManager instead of GoRouter
       final stateManager = ref.read(appStateProvider.notifier);
-      if (isValidSession) {
-        stateManager.goToAuthenticated();
-      } else {
+      if (!hasSession) {
+        stateManager.goToGetStarted();
+        return;
+      }
+      // Signed in on this device: open the app straight away (saved chats and feed show
+      // instantly) and confirm the login with the server in the background. Only a real
+      // rejection (401/403, or a token that belongs to a different user) signs out;
+      // being offline or a slow server keeps you in, as before.
+      stateManager.goToAuthenticated();
+      final stillValid = await ApiService.validateStoredSession();
+      if (!stillValid) {
         stateManager.goToGetStarted();
       }
     });

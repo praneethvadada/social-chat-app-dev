@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../models/status.dart';
 import '../../services/status_api.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 /// S4 (§R): the owner's expired statuses.
 ///
@@ -101,7 +102,7 @@ class _StatusArchiveScreenState extends State<StatusArchiveScreen> {
                                           color: Colors.white, fontSize: 11),
                                     ),
                                   )
-                                : Image.network(s.mediaUrl!,
+                                : Image(image: netImage(s.mediaUrl!, w: kImageMedium),
                                     fit: BoxFit.cover,
                                     errorBuilder: (_, __, ___) => Container(
                                         color: AppColors.border,

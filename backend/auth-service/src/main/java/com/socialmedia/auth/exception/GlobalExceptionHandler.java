@@ -27,8 +27,8 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(AuthApiException.class)
-    public ResponseEntity<Map<String, String>> handleAuthApiException(AuthApiException ex) {
-        Map<String, String> body = new HashMap<>();
+    public ResponseEntity<Map<String, Object>> handleAuthApiException(AuthApiException ex) {
+        Map<String, Object> body = new HashMap<>(ex.getDetails());
         body.put("errorCode", ex.getErrorCode().name());
         body.put("message", ex.getMessage());
         return ResponseEntity.status(ex.getStatus()).body(body);

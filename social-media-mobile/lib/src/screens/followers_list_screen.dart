@@ -4,6 +4,7 @@ import '../services/api_service.dart';
 import '../state/app_state_manager.dart';
 import 'profile/user_profile_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../utils/net_image.dart';
 
 class FollowersListScreen extends ConsumerStatefulWidget {
   final int userId;
@@ -233,7 +234,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
                           radius: 28,
                           backgroundColor: AppColors.border,
                           backgroundImage: profilePic != null && profilePic.isNotEmpty
-                              ? NetworkImage(profilePic)
+                              ? netImage(profilePic, w: kImageSmall)
                               : null,
                           child: profilePic == null || profilePic.isEmpty
                               ? Text(displayName.isNotEmpty ? displayName[0].toUpperCase() : '?',
@@ -401,7 +402,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
                                 profilePicUrl.isNotEmpty)
                               CircleAvatar(
                                 radius: 24,
-                                backgroundImage: NetworkImage(profilePicUrl),
+                                backgroundImage: netImage(profilePicUrl, w: kImageSmall),
                               )
                             else
                               CircleAvatar(

@@ -7,6 +7,7 @@ import '../../components/custom_text_field.dart';
 import '../../components/media_picker.dart' show MediaPicker;
 import '../../theme/colors.dart';
 import '../../services/api_service.dart';
+import '../../utils/net_image.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final String currentFullName;
@@ -241,7 +242,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                                     : _profilePicUrl != null && _profilePicUrl!.isNotEmpty
                                         ? CircleAvatar(
                                             radius: 54,
-                                            backgroundImage: NetworkImage(_profilePicUrl!),
+                                            backgroundImage: netImage(_profilePicUrl!, w: kImageSmall),
                                           )
                                         : CircleAvatar(
                                             radius: 54,

@@ -26,6 +26,11 @@ class ChatWebSocketService {
   static final ChatWebSocketService _instance = ChatWebSocketService._internal();
   
   late StompClient _stompClient;
+  bool _hasClient = false;
+  // Bumped for every new StompClient. Callbacks from an older client (which may still be
+  // reconnecting or closing in the background) are ignored, so they can't flip the
+  // connection state or leave the app with two live connections.
+  int _clientGen = 0;
   bool _isConnected = false;
   bool _isConnecting = false;
   Completer<void>? _connectCompleter;
@@ -155,15 +160,25 @@ class ChatWebSocketService {
 
     try {
       print('[ChatWebSocketService] 🟡 Creating StompClient...');
+      // Close the previous client first: otherwise it keeps auto-reconnecting in the
+      // background and the account ends up with several live connections.
+      if (_hasClient) {
+        try {
+          _stompClient.deactivate();
+        } catch (_) {}
+      }
+      final gen = ++_clientGen;
+      _hasClient = true;
       _stompClient = StompClient(
         config: StompConfig.SockJS(
           url: wsUrl,
           webSocketConnectHeaders: connectHeaders,
           stompConnectHeaders: connectHeaders,
-          onConnect: _onConnect,
-          onDisconnect: _onDisconnect,
-          onStompError: _onStompError,
-          onWebSocketError: _onWebSocketError,
+          onConnect: (f) { if (gen == _clientGen) _onConnect(f); },
+          onDisconnect: (f) { if (gen == _clientGen) _onDisconnect(f); },
+          onStompError: (f) { if (gen == _clientGen) _onStompError(f); },
+          onWebSocketError: (e) { if (gen == _clientGen) _onWebSocketError(e); },
+          onWebSocketDone: () { if (gen == _clientGen) _onWebSocketDone(); },
           beforeConnect: () async {
             print('[ChatWebSocketService] beforeConnect hook called');
           },
@@ -263,6 +278,14 @@ class ChatWebSocketService {
   }
 
   void _onConnect(StompFrame frame) {
+    // A new STOMP session starts with no subscriptions. The client library also
+    // reconnects on its own after a dropped connection (without calling
+    // _onDisconnect), so the "already subscribed" list must be reset here, or every
+    // _subscribeTo...() below skips and the app silently stops receiving messages,
+    // acks (sent messages then show as failed), typing and presence.
+    _activeSubscriptions.clear();
+    _subscriptionHandlers.clear();
+
     print('\n\n🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢🟢');
     print('[ChatWebSocketService] ✅ CONNECTED TO STOMP BROKER');
     print('[ChatWebSocketService] 📊 Frame headers: ${frame.headers}');
@@ -425,6 +448,18 @@ class ChatWebSocketService {
       content: Text('You were logged out because your account was signed in on another device.'),
       duration: Duration(seconds: 6),
     ));
+  }
+
+  /// The socket closed without a STOMP DISCONNECT (network drop, server restart).
+  /// The client library reconnects by itself; just record that we're offline so
+  /// new messages are queued instead of being written into a dead socket.
+  void _onWebSocketDone() {
+    if (!_isConnected) return;
+    _isConnected = false;
+    _activeSubscriptions.clear();
+    _subscriptionHandlers.clear();
+    _stopPresenceHeartbeat();
+    _notifyConnectionListeners(false);
   }
 
   void _onWebSocketError(dynamic error) {
@@ -1466,6 +1501,11 @@ class ChatWebSocketService {
 
       // Only fail it if it is still awaiting acknowledgement.
       if (_messageStates[clientMessageId] != MessageState.sending) return;
+      // The server already returned the stored message (only the ack frame was late or lost).
+      if (_chatStore?.isServerConfirmed(recipientId, clientMessageId) == true) {
+        _messageStates[clientMessageId] = MessageState.sent;
+        return;
+      }
 
       print('[SENDER] [ChatWebSocketService] ❌ NO ACK after ${_ackTimeout.inSeconds}s');
       print('[SENDER] [ChatWebSocketService]    └─ Marking message FAILED: $clientMessageId');
@@ -2234,7 +2274,8 @@ class ChatWebSocketService {
     }
     _subscriptionHandlers.clear();
     
-    if (_stompClient != null) {
+    if (_hasClient) {
+      _clientGen++; // ignore any late callbacks from the client being closed
       _stompClient.deactivate();
     }
     _isConnected = false;

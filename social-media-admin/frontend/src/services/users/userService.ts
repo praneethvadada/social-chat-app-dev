@@ -15,5 +15,6 @@ export const userService = {
   restrict: (id: number, b: { reason: string; types: string[]; expiresAt?: string; notificationMessage?: string }, key: string) => api.post<ActionResult>(`/users/${id}/restrict`, b, withKey(key)).then((r) => r.data),
   restore: (id: number, b: { reason: string; actionIds?: number[] }) => api.post<ActionResult>(`/users/${id}/restore`, b).then((r) => r.data),
   revokeSessions: (id: number, reason: string) => api.post<{ sessionsRevoked: number }>(`/users/${id}/revoke-sessions`, { reason }).then((r) => r.data),
+  unlockLogin: (id: number, reason?: string) => api.post<{ unlocked: boolean; wasLocked: boolean }>(`/users/${id}/unlock-login`, { reason }).then((r) => r.data),
   addNote: (id: number, note: string) => api.post(`/users/${id}/notes`, { note }).then((r) => r.data),
 }

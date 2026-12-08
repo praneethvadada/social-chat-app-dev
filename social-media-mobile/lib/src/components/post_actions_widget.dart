@@ -8,6 +8,7 @@ import '../services/post_service.dart';
 import '../screens/comments/comments_screen.dart';
 import '../state/saved_posts_notifier.dart';
 import '../theme/colors.dart';
+import '../utils/net_image.dart';
 
 class PostActionsWidget extends ConsumerStatefulWidget {
   final Post post;
@@ -176,7 +177,7 @@ class _PostActionsWidgetState extends ConsumerState<PostActionsWidget> {
 
                               return ListTile(
                                 leading: pic != null
-                                    ? CircleAvatar(backgroundImage: NetworkImage(pic))
+                                    ? CircleAvatar(backgroundImage: netImage(pic, w: kImageSmall))
                                     : CircleAvatar(child: Text(initials)),
                                 title: Text(displayName),
                                 subtitle: username != null ? Text('@$username') : null,

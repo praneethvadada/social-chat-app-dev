@@ -7,6 +7,7 @@ import 'create_status_screen.dart';
 import 'status_archive_screen.dart';
 import 'status_viewer_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 /// "Moments" strip — rounded gradient cards (Add moment + one per author),
 /// matching the reference's Moments row exactly (not a circular story ring).
@@ -264,8 +265,7 @@ class _MomentCard extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (imageUrl != null && imageUrl!.isNotEmpty)
-                Image.network(
-                  imageUrl!,
+                Image(image: netImage(imageUrl!, w: kImageMedium),
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => _gradientBg(),
                 )

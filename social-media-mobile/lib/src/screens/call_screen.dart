@@ -13,6 +13,7 @@ import '../state/call_state_manager.dart';
 import '../models/user_profile.dart';
 import 'dart:async';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../utils/net_image.dart';
 
 class CallScreen extends StatefulWidget {
   final String channelName;
@@ -797,8 +798,8 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                           _otherUserProfile?.profilePictureUrl != null
                               ? CircleAvatar(
                                   radius: 60,
-                                  backgroundImage: NetworkImage(
-                                      _otherUserProfile!.profilePictureUrl!),
+                                  backgroundImage: netImage(
+                                      _otherUserProfile!.profilePictureUrl!, w: kImageSmall),
                                 )
                               : CircleAvatar(
                                   radius: 60,
@@ -965,7 +966,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                     ? CircleAvatar(
                         radius: 70,
                         backgroundImage:
-                            NetworkImage(_otherUserProfile!.profilePictureUrl!),
+                            netImage(_otherUserProfile!.profilePictureUrl!, w: kImageSmall),
                       )
                     : CircleAvatar(
                         radius: 70,

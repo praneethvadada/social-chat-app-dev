@@ -35,6 +35,23 @@ public interface MessageRepository extends JpaRepository<Message, Long> {
     @Query("SELECT COUNT(m) FROM Message m WHERE m.receiverId = :userId AND m.senderId = :otherUserId AND m.isRead = false")
     Long countUnreadMessagesBetween(@Param("userId") Long userId, @Param("otherUserId") Long otherUserId);
 
+    /**
+     * Chat list in one query: the latest 1:1 message with every partner of this user
+     * (same rows findLastMessageBetween returns one partner at a time). If two messages
+     * share the exact same timestamp both come back; the caller keeps the higher id.
+     */
+    @Query(value = "SELECT m.* FROM messages m JOIN ("
+            + " SELECT CASE WHEN sender_id = :userId THEN receiver_id ELSE sender_id END AS partner, MAX(created_at) AS last_at"
+            + " FROM messages WHERE (sender_id = :userId AND receiver_id IS NOT NULL) OR receiver_id = :userId"
+            + " GROUP BY partner) t"
+            + " ON ((m.sender_id = :userId AND m.receiver_id = t.partner) OR (m.sender_id = t.partner AND m.receiver_id = :userId))"
+            + " AND m.created_at = t.last_at", nativeQuery = true)
+    List<Message> findLastMessagesWithAllPartners(@Param("userId") Long userId);
+
+    /** Unread 1:1 messages for this user, per sender (one query for the whole chat list). */
+    @Query("SELECT m.senderId, COUNT(m) FROM Message m WHERE m.receiverId = :userId AND m.isRead = false GROUP BY m.senderId")
+    List<Object[]> countUnreadBySender(@Param("userId") Long userId);
+
     @Modifying
     @Query("DELETE FROM Message m WHERE (m.senderId = :userId1 AND m.receiverId = :userId2) OR (m.senderId = :userId2 AND m.receiverId = :userId1)")
     void deleteConversationBetween(@Param("userId1") Long userId1, @Param("userId2") Long userId2);

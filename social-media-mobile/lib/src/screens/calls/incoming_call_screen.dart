@@ -9,6 +9,7 @@ import '../../services/call_notification_platform.dart';
 import '../../models/user_profile.dart';
 import 'package:flutter_ringtone_player/flutter_ringtone_player.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class IncomingCallScreen extends StatefulWidget {
   final Map<String, dynamic> payload;
@@ -212,8 +213,8 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                         child: _callerProfile?.profilePictureUrl != null
                             ? CircleAvatar(
                                 radius: 70,
-                                backgroundImage: NetworkImage(
-                                    _callerProfile!.profilePictureUrl!),
+                                backgroundImage: netImage(
+                                    _callerProfile!.profilePictureUrl!, w: kImageSmall),
                               )
                             : CircleAvatar(
                                 radius: 70,

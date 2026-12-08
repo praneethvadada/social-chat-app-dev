@@ -5,6 +5,7 @@ import '../../services/api_service.dart';
 import '../user_profile_screen.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class RequestsScreen extends ConsumerStatefulWidget {
   const RequestsScreen({super.key});
@@ -132,9 +133,8 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
                                 profilePic != null && profilePic.isNotEmpty
                                     ? CircleAvatar(
                                         radius: 22,
-                                        backgroundImage: NetworkImage(
-                                          profilePic,
-                                        ),
+                                        backgroundImage: netImage(
+                                          profilePic, w: kImageSmall),
                                       )
                                     : AvatarInitial(initials: initials, size: 44, showOnline: false),
                                 const SizedBox(width: 12),

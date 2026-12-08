@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class FullscreenImageViewer extends StatefulWidget {
   final String imageUrl;
@@ -59,8 +60,7 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
           minScale: 0.5,
           maxScale: 4,
           child: widget.imageUrl.startsWith('http') 
-            ? Image.network(
-                widget.imageUrl,
+            ? Image(image: netImage(widget.imageUrl),
                 fit: BoxFit.contain,
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;

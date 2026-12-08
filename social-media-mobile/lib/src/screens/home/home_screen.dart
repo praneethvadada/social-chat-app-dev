@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/media_type.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/post_card.dart';
 import '../../models/post.dart';
@@ -14,6 +15,7 @@ import '../../theme/colors.dart';
 import '../../theme/theme_provider.dart';
 import '../../responsive/breakpoints.dart';
 import 'home_context_panel.dart';
+import '../../utils/net_image.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -141,6 +143,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // NEW BEHAVIOR: Never auto-refresh, only on manual pull-to-refresh
   }
 
+  final Set<String> _prefetched = {};
+
+  /// Like Instagram: while you look at post N, the next posts' photos are already downloading,
+  /// and the next page of the feed is requested a few posts before the end.
+  void _prefetchAhead(BuildContext context, WidgetRef ref, List<Post> posts, int index) {
+    if (index >= posts.length - 5) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => ref.read(postProvider.notifier).loadMore());
+    }
+    for (var i = index + 1; i <= index + 3 && i < posts.length; i++) {
+      for (final url in posts[i].imageUrls.take(2)) {
+        final u = mediaPath(url);
+        if (u.isEmpty || u.endsWith('.mp4') || u.endsWith('.webm') || u.endsWith('.mov')) continue;
+        if (_prefetched.add(url)) {
+          precacheImage(netImage(url, w: kImageLarge), context).catchError((_) {});
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final postsAsync = ref.watch(postProvider);
@@ -152,11 +173,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         postsAsync.value.isEmpty) {
       _hasTriggeredLoad = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Future.delayed(const Duration(milliseconds: 500), () {
-          if (mounted) {
-            ref.read(postProvider.notifier).loadPosts();
-          }
-        });
+        if (mounted) {
+          ref.read(postProvider.notifier).loadPosts();
+        }
       });
     }
 
@@ -412,6 +431,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   itemCount: posts.length,
                   itemBuilder: (context, index) {
                     final post = posts[index];
+                    _prefetchAhead(context, ref, posts, index);
                     return PostCard(post: post, index: index);
                   },
                 ),

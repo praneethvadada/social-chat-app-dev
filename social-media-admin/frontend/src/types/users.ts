@@ -8,6 +8,7 @@ export interface UserRow {
   id: number; username: string; fullName: string | null; email: string | null; phoneNumber: string | null
   status: string; emailVerified: boolean; phoneVerified: boolean; twoFactorEnabled: boolean
   lastLogin: string | null; createdAt: string; lastActive: string | null
+  loginLocked?: boolean; loginLockedUntil?: string | null; loginLockedSeconds?: number; failedLoginAttempts?: number
   followers: number | null; following: number | null; posts: number | null; verified: boolean | null
   warnings: number; violations: number; reportsReceived: number
 }

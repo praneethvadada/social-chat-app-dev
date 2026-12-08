@@ -1,4 +1,5 @@
 // ...existing code...
+import '../utils/json_async.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -16,9 +17,29 @@ import '../models/two_factor_status.dart';
 import '../models/security_event.dart';
 import '../database/database_helper.dart';
 import 'device_identity_service.dart';
+import 'http_client.dart';
+import 'local_cache.dart';
 
 /// Login reached an account that is inside its 7-day deletion window.
 /// The app asks the user whether to restore it, then logs in again with restoreAccount: true.
+/// Too many wrong passwords: login is refused until [lockedSeconds] have passed.
+class AccountLockedException implements Exception {
+  final String message;
+  final int lockedSeconds;
+  AccountLockedException(this.message, this.lockedSeconds);
+  @override
+  String toString() => message;
+}
+
+/// Wrong email/username or password; [attemptsLeft] tries remain before the account is locked.
+class WrongPasswordException implements Exception {
+  final String message;
+  final int? attemptsLeft;
+  WrongPasswordException(this.message, this.attemptsLeft);
+  @override
+  String toString() => message;
+}
+
 class AccountPendingDeletionException implements Exception {
   final String message;
   AccountPendingDeletionException(this.message);
@@ -32,7 +53,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/notifications/$notificationId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -53,7 +74,7 @@ class ApiService {
       final token = await getToken();
       if (token == null) throw Exception('Not authenticated');
 
-      final response = await http.post(
+      final response = await httpClient.post(
         Uri.parse('$baseUrl/social/notifications/mention'),
         headers: {
           'Authorization': 'Bearer $token',
@@ -222,6 +243,7 @@ class ApiService {
   static Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     final userId = await getUserId();
+    await LocalCache.clearAll(); // saved chats/feed belong to this user only
     if (kIsWeb) {
       await prefs.remove(_tokenKey);
     } else {
@@ -268,7 +290,7 @@ class ApiService {
 
       // Verify token is still valid by fetching current user profile
       print('[SESSION VALIDATION] Validating token for userId=$storedUserId...');
-      final response = await http.get(
+      final response = await httpClient.get(
         Uri.parse('$baseUrl/social/profiles/me'),
         headers: {'Authorization': 'Bearer $token'},
       ).timeout(const Duration(seconds: 5));
@@ -330,7 +352,7 @@ class ApiService {
 
     try {
       await clearFCMToken();
-      final response = await http.post(Uri.parse('$baseUrl/auth/logout'), headers: headers);
+      final response = await httpClient.post(Uri.parse('$baseUrl/auth/logout'), headers: headers);
       if (response.statusCode >= 400) {
         // Swallow failures but still clear client session to avoid a stuck login state.
         print('[LOGOUT] Server logout returned ${response.statusCode}, but clearing local session');
@@ -359,7 +381,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/auth/devices'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -376,7 +398,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/devices/$deviceId/revoke'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -391,7 +413,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/auth/security/events?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -410,7 +432,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/auth/security/2fa'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -427,7 +449,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/security/2fa/send-otp'),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: json.encode({'method': method}),
@@ -443,7 +465,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/security/2fa/enable'),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: json.encode({'method': method, 'otp': otp}),
@@ -461,7 +483,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/security/2fa/change-method'),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: json.encode({'method': method, 'otp': otp}),
@@ -478,7 +500,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/security/2fa/disable'),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: json.encode({'password': password}),
@@ -497,7 +519,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/auth/mobile-storage/status'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -515,7 +537,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/mobile-storage/claim'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -532,7 +554,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/mobile-storage/transfer'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -553,7 +575,7 @@ class ApiService {
         return;
       }
 
-      final response = await http.post(
+      final response = await httpClient.post(
         Uri.parse('$baseUrl/auth/users/$userId/fcm-token'),
         headers: {
           'Authorization': 'Bearer $authToken',
@@ -572,13 +594,24 @@ class ApiService {
     }
   }
 
-  static Future<List<Post>> getPosts() async {
+  /// Feed as last saved on this device (instant), or null.
+  static Future<List<Post>?> getCachedFeed() async {
+    final list = LocalCache.listOf(await LocalCache.getJson('feed'));
+    if (list == null) return null;
+    try {
+      return list.map((j) => Post.fromJson(j as Map<String, dynamic>)).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Post>> getPosts({int page = 0, int size = 20}) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
     print('\n========== FETCHING USER FEED ==========');  // ✅ CHANGED: Now fetching personal feed
-    final response = await http.get(
-      Uri.parse('$baseUrl/social/posts/feed?page=0&size=20'),  // ✅ CHANGED: Using /feed instead of /explore
+    final response = await httpClient.get(
+      Uri.parse('$baseUrl/social/posts/feed?page=$page&size=$size'),  // ✅ CHANGED: Using /feed instead of /explore
       headers: {'Authorization': 'Bearer $token'},
     );
 
@@ -586,7 +619,8 @@ class ApiService {
     print('Response Body: ${response.body}');
 
     if (response.statusCode == 200) {
-      final decoded = json.decode(response.body);
+      final decoded = await decodeJsonAsync(response.body);
+      if (page == 0) LocalCache.put('feed', response.body);
 
       // Accept both Spring Page responses and bare lists.
       if (decoded is Map<String, dynamic> && decoded['content'] is List) {
@@ -613,7 +647,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n========== FETCHING EXPLORE POSTS ==========');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/explore?page=0&size=20'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -648,7 +682,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/hashtags/trending?limit=$limit'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -666,7 +700,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     final cleanTag = tag.replaceFirst('#', '');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/hashtag/$cleanTag?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -687,7 +721,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/profiles/suggested?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -769,7 +803,7 @@ class ApiService {
     
     print('[CREATE POST] 📤 Request body: ${json.encode(requestBody)}');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/posts'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -809,7 +843,7 @@ class ApiService {
       if (correctOptionIndex != null) 'correctOptionIndex': correctOptionIndex,
     };
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/posts'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -842,7 +876,7 @@ class ApiService {
       'visibility': visibility,
     };
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/posts'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -862,7 +896,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/posts/$postId/vote'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -882,7 +916,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/posts/$postId/rsvp'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -906,7 +940,7 @@ class ApiService {
   static Future<Map<String, List<Map<String, dynamic>>>> getPollVoters(int postId) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/$postId/vote/voters'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -923,7 +957,7 @@ class ApiService {
   static Future<Map<String, List<Map<String, dynamic>>>> getEventRsvpVoters(int postId) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/$postId/rsvp/voters'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -940,7 +974,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/posts/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -962,7 +996,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$baseUrl/social/posts/$postId'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -989,7 +1023,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     print('[GET POST] Fetching post $postId...');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/$postId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1023,7 +1057,7 @@ class ApiService {
     final isPhoneLike = trimmed.startsWith('+');
 
     final deviceInfo = await DeviceIdentityService.getDeviceInfoPayload();
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/login'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
@@ -1067,6 +1101,21 @@ class ApiService {
       return data;
     } else if (response.statusCode == 409 && response.body.contains('ACCOUNT_PENDING_DELETION')) {
       throw AccountPendingDeletionException(_extractErrorMessage(response, 'This account is scheduled for deletion.'));
+    } else if (response.statusCode == 423 || response.body.contains('ACCOUNT_LOCKED')) {
+      int seconds = 0;
+      try {
+        final v = json.decode(response.body)['lockedSeconds'];
+        if (v is num) seconds = v.toInt();
+      } catch (_) {}
+      throw AccountLockedException(
+          _extractErrorMessage(response, 'Your account is locked because of too many wrong passwords.'), seconds);
+    } else if (response.statusCode == 401 && response.body.contains('INVALID_CREDENTIALS')) {
+      int? left;
+      try {
+        final v = json.decode(response.body)['attemptsLeft'];
+        if (v is num) left = v.toInt();
+      } catch (_) {}
+      throw WrongPasswordException(_extractErrorMessage(response, 'Invalid email or password'), left);
     } else {
       final fallback = (response.statusCode == 401 || response.statusCode == 403 || response.statusCode == 400)
           ? 'Invalid email or password'
@@ -1085,7 +1134,7 @@ class ApiService {
     required String otp,
   }) async {
     final deviceInfo = await DeviceIdentityService.getDeviceInfoPayload();
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/login/2fa/verify'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'challengeToken': challengeToken, 'otp': otp, 'deviceInfo': deviceInfo}),
@@ -1119,7 +1168,7 @@ class ApiService {
   /// sent. On success this stores the session exactly like a normal login.
   static Future<Map<String, dynamic>> confirmWebSessionTakeover(String challengeToken) async {
     final deviceInfo = await DeviceIdentityService.getDeviceInfoPayload();
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/login/web-session/confirm'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'challengeToken': challengeToken, 'deviceInfo': deviceInfo}),
@@ -1146,7 +1195,7 @@ class ApiService {
 
   /// Resends the OTP for an in-progress 2FA login challenge.
   static Future<void> resendTwoFactorLoginOtp(String challengeToken) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/login/2fa/resend'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'challengeToken': challengeToken}),
@@ -1169,7 +1218,7 @@ class ApiService {
   }) async {
     assert((email != null) != (phoneNumber != null), 'Provide exactly one of email or phoneNumber');
     final deviceInfo = await DeviceIdentityService.getDeviceInfoPayload();
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/register'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
@@ -1222,7 +1271,7 @@ class ApiService {
     if (username != null) params['username'] = username;
     
     final uri = Uri.parse('$baseUrl/auth/check-availability').replace(queryParameters: params);
-    final response = await http.get(uri);
+    final response = await httpClient.get(uri);
 
     if (response.statusCode == 200) {
       return json.decode(response.body);
@@ -1234,7 +1283,7 @@ class ApiService {
 
   /// Send OTP to email for verification
   static Future<Map<String, dynamic>> sendOtp({required String email}) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/send-otp'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'email': email}),
@@ -1259,7 +1308,7 @@ class ApiService {
     required String email,
     required String otp,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/verify-otp'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
@@ -1284,7 +1333,7 @@ class ApiService {
 
   /// Resend OTP to email
   static Future<Map<String, dynamic>> resendOtp({required String email}) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/resend-otp'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'email': email}),
@@ -1313,7 +1362,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/email/link'),
       headers: {'Authorization': 'Bearer $token', 'Content-Type': 'application/json'},
       body: json.encode({'email': email, 'otp': otp}),
@@ -1351,7 +1400,7 @@ class ApiService {
   /// account, requires a Bearer token — sent automatically if one exists,
   /// see _authHeadersOptional above).
   static Future<Map<String, dynamic>> sendPhoneOtp({required String phoneNumber, required String purpose}) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/phone/send-otp'),
       headers: await _authHeadersOptional(),
       body: json.encode({'phoneNumber': phoneNumber, 'purpose': purpose}),
@@ -1379,7 +1428,7 @@ class ApiService {
     required String otp,
     required String purpose,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/phone/verify-otp'),
       headers: await _authHeadersOptional(),
       body: json.encode({'phoneNumber': phoneNumber, 'otp': otp, 'purpose': purpose}),
@@ -1399,7 +1448,7 @@ class ApiService {
 
   /// Resend a phone OTP. See sendPhoneOtp for `purpose`.
   static Future<Map<String, dynamic>> resendPhoneOtp({required String phoneNumber, required String purpose}) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/phone/resend-otp'),
       headers: await _authHeadersOptional(),
       body: json.encode({'phoneNumber': phoneNumber, 'purpose': purpose}),
@@ -1419,7 +1468,7 @@ class ApiService {
 
   /// Request password reset OTP
   static Future<Map<String, dynamic>> requestPasswordReset(String email) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/password-reset/request'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'email': email}),
@@ -1444,7 +1493,7 @@ class ApiService {
     required String email,
     required String otp,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/password-reset/verify-otp'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
@@ -1473,7 +1522,7 @@ class ApiService {
     required String otp,
     required String newPassword,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/password-reset/reset'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({
@@ -1499,7 +1548,7 @@ class ApiService {
 
   /// Resend password reset OTP
   static Future<Map<String, dynamic>> resendPasswordResetOtp(String email) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/password-reset/resend-otp'),
       headers: {'Content-Type': 'application/json'},
       body: json.encode({'email': email}),
@@ -1520,7 +1569,7 @@ class ApiService {
   /// Step 1 of deleting an account: checks the password and emails a 4-digit code.
   static Future<void> requestAccountDeletionOtp(String password) async {
     final token = await getToken();
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/auth/account/delete/request-otp'),
       headers: {
         'Content-Type': 'application/json',
@@ -1536,7 +1585,7 @@ class ApiService {
   /// Step 2: password + emailed code. The account is scheduled for deletion in 7 days (not erased yet).
   static Future<void> deleteAccount(String password, String otp) async {
     final token = await getToken();
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/auth/account'),
       headers: {
         'Content-Type': 'application/json',
@@ -1558,7 +1607,7 @@ class ApiService {
     print('\n========== MOBILE APP GETMYPROFILE ==========');
     print('Calling: $baseUrl/social/profiles/me');
     
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/profiles/me'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1613,7 +1662,7 @@ class ApiService {
     print('Request Body: ${json.encode(body)}');
     print('Token: ${token.substring(0, 20)}...');
 
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$baseUrl/social/profiles/me'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -1642,7 +1691,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n========== FETCHING USER POSTS ==========');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/posts/user/$userId?page=0&size=50'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1676,7 +1725,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     print('\n========== FETCHING SAVED POSTS ==========');
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/saves?page=0&size=50'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1718,7 +1767,7 @@ class ApiService {
     print('\n========== FETCHING USER PROFILE ==========');
     print('userId: $userId');
     
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/profiles/user/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1742,7 +1791,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/followers/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1759,7 +1808,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/follow-requests/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1776,7 +1825,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     try {
-      final response = await http.get(
+      final response = await httpClient.get(
         Uri.parse('$baseUrl/social/follow-requests/check/$userId'),
         headers: {'Authorization': 'Bearer $token'},
       );
@@ -1798,7 +1847,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/follow-requests'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1820,7 +1869,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     final action = accept ? 'accept' : 'decline';
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/follow-requests/$requestId/$action'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1835,7 +1884,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/followers/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1850,7 +1899,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/followers/check/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1866,7 +1915,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/followers/user/$userId?size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1891,7 +1940,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/followers/user/$userId/following?size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1917,7 +1966,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/notifications?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -1939,13 +1988,14 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/messages/conversations'),
       headers: {'Authorization': 'Bearer $token'},
     );
 
     if (response.statusCode == 200) {
-      final data = json.decode(response.body);
+      final data = await decodeJsonAsync(response.body);
+      LocalCache.put('conversations', response.body);
       List<dynamic> conversations = [];
       
       if (data is Map && data.containsKey('content')) {
@@ -1965,17 +2015,35 @@ class ApiService {
     }
   }
 
+  /// Chat list as last saved on this device (instant), or null.
+  static Future<List<Conversation>?> getCachedConversations() async {
+    final list = LocalCache.listOf(await LocalCache.getJson('conversations'));
+    if (list == null) return null;
+    try {
+      return list.map((j) => Conversation.fromJson(j as Map<String, dynamic>)).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Latest messages of a 1:1 chat as last saved on this device, or null.
+  static Future<List<Map<String, dynamic>>?> getCachedConversation(int otherUserId) async {
+    final list = LocalCache.listOf(await LocalCache.getJson('dm_$otherUserId'));
+    return list?.cast<Map<String, dynamic>>();
+  }
+
   static Future<List<Map<String, dynamic>>> getConversation(int otherUserId, {int page = 0, int size = 50}) async {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/messages/conversation/$otherUserId?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
 
     if (response.statusCode == 200) {
-      final data = json.decode(response.body);
+      final data = await decodeJsonAsync(response.body);
+      if (page == 0) LocalCache.put('dm_$otherUserId', response.body);
       if (data is Map && data.containsKey('content')) {
         final content = data['content'] as List;
         return content.cast<Map<String, dynamic>>();
@@ -1997,7 +2065,7 @@ class ApiService {
     if (token == null) throw Exception('Not authenticated');
 
     try {
-      final response = await http.get(
+      final response = await httpClient.get(
         Uri.parse('$baseUrl/social/messages/conversation/$otherUserId/unread-count'),
         headers: {'Authorization': 'Bearer $token'},
       );
@@ -2043,7 +2111,7 @@ class ApiService {
       throw Exception('You cannot send messages to yourself');
     }
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/messages'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -2073,7 +2141,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$baseUrl/social/messages/conversation/$otherUserId/read'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2088,7 +2156,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$baseUrl/social/messages/$messageId/read'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2103,7 +2171,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/profiles/search?query=$query&page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2137,7 +2205,7 @@ class ApiService {
       throw Exception('You cannot start a chat with yourself');
     }
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/messages'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -2162,7 +2230,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/messages/conversation/$otherUserId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2183,7 +2251,7 @@ class ApiService {
     print('[CLOSE_FRIENDS] GET URL: $url');
     print('[CLOSE_FRIENDS] Token present: ${token.isNotEmpty}');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse(url),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2208,7 +2276,7 @@ class ApiService {
     print('[CLOSE_FRIENDS] Adding close friend: $userId');
     print('[CLOSE_FRIENDS] URL: $baseUrl/social/close-friends/$userId');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/close-friends/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2226,7 +2294,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/close-friends/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2241,7 +2309,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/close-friends/check/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2259,7 +2327,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/close-friends/count'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2289,7 +2357,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/reports'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -2319,7 +2387,7 @@ class ApiService {
     
     final body = reason != null ? {'reason': reason} : null;
     
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$baseUrl/social/blocks/$userId'),
       headers: {
         'Authorization': 'Bearer $token',
@@ -2345,7 +2413,7 @@ class ApiService {
     print('\n========== UNBLOCKING USER ==========');
     print('userId: $userId');
     
-    final response = await http.delete(
+    final response = await httpClient.delete(
       Uri.parse('$baseUrl/social/blocks/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2364,7 +2432,7 @@ class ApiService {
     final token = await getToken();
     if (token == null) throw Exception('Not authenticated');
 
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/blocks/check/$userId'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2384,7 +2452,7 @@ class ApiService {
 
     print('\n========== FETCHING BLOCKED USERS ==========');
     
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$baseUrl/social/blocks/my-list?page=$page&size=$size'),
       headers: {'Authorization': 'Bearer $token'},
     );
@@ -2436,7 +2504,7 @@ class ApiService {
 
       print('[API] 🔄 Saving FCM token to backend...');
 
-      final response = await http.post(
+      final response = await httpClient.post(
         Uri.parse('$baseUrl/social/fcm-token'),
         headers: {
           'Authorization': 'Bearer $authToken',

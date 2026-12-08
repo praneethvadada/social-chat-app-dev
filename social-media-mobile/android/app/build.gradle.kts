@@ -66,6 +66,28 @@ android {
         }
     }
 
+    // Agora video-calling add-ons this app never turns on (lip sync, face tracking,
+    // virtual background, spatial audio, voice effects, screen sharing, AV1, ...).
+    // They are loaded only when a feature is enabled, so removing them is safe and
+    // cuts about 31 MB per phone download. Keep the AI noise/echo filters.
+    packaging {
+        jniLibs {
+            excludes += listOf(
+                "lib/*/libagora_lip_sync_extension.so",
+                "lib/*/libagora_clear_vision_extension.so",
+                "lib/*/libagora_spatial_audio_extension.so",
+                "lib/*/libagora_face_capture_extension.so",
+                "lib/*/libagora_face_detection_extension.so",
+                "lib/*/libagora_segmentation_extension.so",
+                "lib/*/libagora_audio_beauty_extension.so",
+                "lib/*/libagora_content_inspect_extension.so",
+                "lib/*/libagora_video_quality_analyzer_extension.so",
+                "lib/*/libagora_video_av1_encoder_extension.so",
+                "lib/*/libagora_screen_capture_extension.so",
+            )
+        }
+    }
+
     buildTypes {
         release {
             // Without key.properties, fall back to the debug key so

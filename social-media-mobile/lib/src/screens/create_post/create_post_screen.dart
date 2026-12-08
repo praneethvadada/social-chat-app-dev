@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../utils/media_type.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -22,6 +23,7 @@ import '../../state/app_state_manager.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import '../chats/chat_image_editor.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class CreatePostScreen extends ConsumerStatefulWidget {
   final int? editingPostId;
@@ -628,11 +630,10 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
                     _profilePicUrl != null && _profilePicUrl!.isNotEmpty
                         ? CircleAvatar(
                             radius: 22,
-                            backgroundImage: NetworkImage(
+                            backgroundImage: netImage(
                               _profilePicUrl!.startsWith('http')
                                   ? _profilePicUrl!
-                                  : '${ApiConfig.serverUrl}/api/social$_profilePicUrl',
-                            ),
+                                  : '${ApiConfig.serverUrl}/api/social$_profilePicUrl', w: kImageSmall),
                           )
                         : CircleAvatar(
                             radius: 22,
@@ -700,9 +701,9 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
                           itemCount: _existingMediaUrls.length,
                           itemBuilder: (context, index) {
                             final url = _existingMediaUrls[index];
-                            final isVideo = url.toLowerCase().endsWith('.mp4') ||
-                                url.toLowerCase().endsWith('.mov') ||
-                                url.toLowerCase().endsWith('.webm');
+                            final isVideo = mediaPath(url).endsWith('.mp4') ||
+                                mediaPath(url).endsWith('.mov') ||
+                                mediaPath(url).endsWith('.webm');
                             
                             return Container(
                               width: 120,
@@ -727,8 +728,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
                                                 ),
                                               ),
                                             )
-                                          : Image.network(
-                                              url,
+                                          : Image(image: netImage(url, w: kImageMedium),
                                               fit: BoxFit.cover,
                                               errorBuilder: (context, error, stackTrace) {
                                                 return Container(
@@ -983,8 +983,8 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
                         radius: 18,
                         backgroundColor: theme.colorScheme.primary,
                         backgroundImage: hasPic
-                            ? NetworkImage(
-                                pic.startsWith('http') ? pic : '${ApiConfig.serverUrl}/api/social$pic')
+                            ? netImage(
+                                pic.startsWith('http') ? pic : '${ApiConfig.serverUrl}/api/social$pic', w: kImageSmall)
                             : null,
                         child: hasPic
                             ? null

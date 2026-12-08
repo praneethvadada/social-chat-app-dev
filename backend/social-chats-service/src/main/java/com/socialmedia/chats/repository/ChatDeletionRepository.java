@@ -21,4 +21,8 @@ public interface ChatDeletionRepository extends JpaRepository<ChatDeletion, Long
      */
     @Query("SELECT COUNT(cd) > 0 FROM ChatDeletion cd WHERE cd.userId = :userId AND cd.otherUserId = :otherUserId")
     boolean hasUserDeletedConversation(@Param("userId") Long userId, @Param("otherUserId") Long otherUserId);
+
+    /** Everyone whose chat this user deleted (one query for the whole chat list). */
+    @Query("SELECT cd.otherUserId FROM ChatDeletion cd WHERE cd.userId = :userId")
+    java.util.List<Long> findDeletedPartnerIds(@Param("userId") Long userId);
 }

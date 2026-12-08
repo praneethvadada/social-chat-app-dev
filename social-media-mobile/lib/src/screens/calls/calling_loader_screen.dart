@@ -7,6 +7,7 @@ import '../../services/api_service.dart';
 import '../../services/user_profile_cache.dart';
 import '../../models/user_profile.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class CallingLoaderScreen extends StatefulWidget {
   final Map<String, dynamic> payload;
@@ -257,7 +258,7 @@ class _CallingLoaderScreenState extends State<CallingLoaderScreen> {
                 child: _otherUserProfile?.profilePictureUrl != null
                     ? CircleAvatar(
                         radius: 70,
-                        backgroundImage: NetworkImage(_otherUserProfile!.profilePictureUrl!),
+                        backgroundImage: netImage(_otherUserProfile!.profilePictureUrl!, w: kImageSmall),
                       )
                     : CircleAvatar(
                         radius: 70,

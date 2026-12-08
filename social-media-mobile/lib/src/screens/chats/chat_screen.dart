@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../utils/media_type.dart';
 import 'dart:typed_data';
 import 'dart:async';
 import 'dart:math';
@@ -18,6 +19,7 @@ import '../../services/chat_websocket_service.dart';
 import '../../services/connectivity_service.dart';
 import '../../services/message_queue_service.dart';
 import '../../state/chat_store.dart';
+import '../../components/chat_store_select.dart';
 import '../fullscreen_media/fullscreen_image_viewer.dart';
 import '../fullscreen_media/fullscreen_video_player.dart';
 import '../user_profile_screen.dart';  // ✅ Import profile screen
@@ -33,6 +35,7 @@ import '../../services/status_api.dart';
 import '../status/status_viewer_screen.dart';
 import '../../components/squircle_avatar.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class ChatDetailScreen extends StatefulWidget {
   final Conversation conversation;
@@ -83,6 +86,11 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
     // the UI ever called it — wiring it in here.
     Timer? _draftSaveTimer;
   StreamSubscription<String>? _errorSub;
+  // Server history paging (page 0 = newest 50). Older pages load when scrolling to the top.
+  static const int _historyPageSize = 50;
+  int _historyPage = 0;
+  bool _hasMoreHistory = true;
+  bool _loadingOlder = false;
   // Presence is read from ChatStore via Consumer.
 
   @override
@@ -157,28 +165,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
             print('[ChatDetailScreen] ℹ️ No unread messages to send read receipts for');
           }
             
-            // If ChatStore has no messages for this conversation, load initial
-            // history once so past messages appear in the UI.
-            try {
-              final existing = chatStore.messagesForUser(widget.conversation.userId);
-              if (existing.isEmpty && !widget.isNewChat) {
-                ApiService.getConversation(widget.conversation.userId).then((raw) {
-                  final initial = raw.map((j) => Message.fromJson(j)).toList();
-                  // Feed into the canonical store via WebSocketService so
-                  // downstream logic (reconciliation) is applied consistently.
-                  try {
-                    _webSocketService.addInitialMessages(widget.conversation.userId, initial);
-                  } catch (e) {
-                    // If service cannot accept, fallback to direct store insert
-                    try {
-                      chatStore.addInitialMessages(widget.conversation.userId, initial);
-                    } catch (_) {}
-                  }
-                }).catchError((e) {
-                  print('[ChatDetailScreen] load initial messages failed: $e');
-                });
-              }
-            } catch (_) {}
+            // Always pull the latest page from the server and merge it in. The phone may already
+            // hold a few messages (received live or from a notification), so "only when empty"
+            // left the rest of the history missing.
+            _loadLatestHistory(chatStore);
         } catch (_) {}
       } catch (e) {
         print('[ChatDetailScreen] seed presence failed: $e');
@@ -193,6 +183,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
       _webSocketService.addConnectionListener(_onWebSocketConnectionChanged);
     });
 
+    _scrollController.addListener(_onScroll);
+
     // Drafts: restore any unsent text, then save (debounced) as the user types.
     _messageController.addListener(_onMessageTextChanged);
     _loadDraft();
@@ -205,6 +197,79 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
   /// stamping, or a brand-new conversation before its first message — drafts
   /// are skipped rather than keyed by something that could collide with a
   /// real conversationId later.
+  Future<void> _loadLatestHistory(ChatStore chatStore) async {
+    if (widget.isNewChat) return;
+    // Instant: last saved messages for this chat (merged, never duplicated), then the server's copy.
+    try {
+      final saved = await ApiService.getCachedConversation(widget.conversation.userId);
+      if (saved != null && saved.isNotEmpty && mounted) {
+        chatStore.addInitialMessages(widget.conversation.userId, saved.map((j) => Message.fromJson(j)).toList());
+      }
+    } catch (_) {}
+    try {
+      final raw = await ApiService.getConversation(widget.conversation.userId, page: 0, size: _historyPageSize);
+      if (!mounted) return;
+      _historyPage = 0;
+      _hasMoreHistory = raw.length >= _historyPageSize;
+      chatStore.applyLatestServerPage(widget.conversation.userId, raw.map((j) => Message.fromJson(j)).toList(),
+          isWholeHistory: !_hasMoreHistory);
+      _sendReadReceiptsForUnread(chatStore);
+    } catch (e) {
+      print('[ChatDetailScreen] load history failed: $e');
+    }
+  }
+
+  Future<void> _loadOlderHistory() async {
+    if (_loadingOlder || !_hasMoreHistory || widget.isNewChat) return;
+    final store = _chatStoreRef;
+    if (store == null || !_scrollController.hasClients) return;
+    _loadingOlder = true;
+    if (mounted) setState(() {});
+    try {
+      final raw = await ApiService.getConversation(widget.conversation.userId,
+          page: _historyPage + 1, size: _historyPageSize);
+      if (!mounted) return;
+      _historyPage++;
+      _hasMoreHistory = raw.length >= _historyPageSize;
+      if (raw.isNotEmpty) {
+        // Keep the same messages on screen while older ones are inserted above them.
+        final distanceFromBottom = _scrollController.position.maxScrollExtent - _scrollController.position.pixels;
+        store.addInitialMessages(widget.conversation.userId, raw.map((j) => Message.fromJson(j)).toList());
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_scrollController.hasClients) {
+            _scrollController.jumpTo(
+                (_scrollController.position.maxScrollExtent - distanceFromBottom).clamp(0.0, _scrollController.position.maxScrollExtent));
+          }
+        });
+      }
+    } catch (e) {
+      print('[ChatDetailScreen] load older failed: $e');
+    } finally {
+      _loadingOlder = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  void _onScroll() {
+    if (_scrollController.hasClients && _scrollController.position.pixels <= 120) {
+      _loadOlderHistory();
+    }
+  }
+
+  /// Read receipts for messages from the other person that arrived from the server history.
+  void _sendReadReceiptsForUnread(ChatStore chatStore) {
+    final unread = chatStore
+        .messagesForUser(widget.conversation.userId)
+        .where((m) => m.senderId == widget.conversation.userId && !m.isRead && m.id != 0)
+        .map((m) => m.id)
+        .toList();
+    if (unread.isEmpty) return;
+    chatStore
+        .markMessagesRead(widget.conversation.userId, messageIds: unread, currentUserId: _currentUserId)
+        .then((_) => _webSocketService.sendReadReceipt(widget.conversation.userId, unread))
+        .catchError((e) => print('[ChatDetailScreen] read receipts failed: $e'));
+  }
+
   Future<void> _loadDraft() async {
     if (kIsWeb) return;
     final conversationId = widget.conversation.conversationId;
@@ -544,23 +609,9 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
     }
   }
 
-  bool _isImageUrl(String url) {
-    final u = url.toLowerCase();
-    return u.endsWith('.png') ||
-        u.endsWith('.jpg') ||
-        u.endsWith('.jpeg') ||
-        u.endsWith('.gif') ||
-        u.contains('/images/');
-  }
+  bool _isImageUrl(String url) => isImageMedia(url);
 
-  bool _isVideoUrl(String url) {
-    final u = url.toLowerCase();
-    return u.endsWith('.mp4') ||
-        u.endsWith('.mov') ||
-        u.endsWith('.m4v') ||
-        u.endsWith('.webm') ||
-        u.contains('/videos/');
-  }
+  bool _isVideoUrl(String url) => isVideoMedia(url);
 
   String _messageKey(Message m) {
     if (m.id != 0) return 'id:${m.id}';
@@ -582,7 +633,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                   Navigator.pop(ctx);
                   final picker = ImagePicker();
                   final xfile = await picker.pickImage(
-                      source: ImageSource.gallery, imageQuality: 95);
+                      source: ImageSource.gallery, imageQuality: 85, maxWidth: 1920, maxHeight: 1920);
                   if (xfile == null) return;
                   
                   // Go to editor
@@ -810,17 +861,25 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                 initials: conv.fullName.isNotEmpty ? conv.fullName[0].toUpperCase() : 'U',
               ),
               const SizedBox(width: 12),
-              Column(
+              // Expanded + ellipsis: a long name is shortened ("Dr. Avul Pakir Ja…")
+              // instead of pushing the call buttons off the screen.
+              Expanded(
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     conv.fullName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: theme.textTheme.bodyMedium?.color,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  Consumer<ChatStore>(
+                  ChatStoreSelect<(bool, bool)>(
+                    messages: false,
+                    presence: true,
+                    select: (s) => (s.isUserOnline(conv.userId), s.isUserTyping(conv.userId)),
                     builder: (context, chatStore, child) {
                       final isOnline = chatStore.isUserOnline(conv.userId);
                       final isTyping = chatStore.isUserTyping(conv.userId);
@@ -845,6 +904,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                       
                       return Text(
                         statusText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: statusColor,
                           fontSize: 12,
@@ -854,6 +915,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                     },
                   ),
                 ],
+              ),
               ),
             ],
           ),
@@ -931,7 +993,8 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                 ),
               ),
             Expanded(
-              child: Consumer<ChatStore>(
+              child: ChatStoreSelect<(int, int)>(
+                select: (s) => s.revisionFor(widget.conversation.userId),
                 builder: (context, chatStore, child) {
                   final chatIdForUi = widget.conversation.userId;
                   final msgs = chatStore.messagesForUser(chatIdForUi);
@@ -965,8 +1028,15 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                   return ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                    itemCount: msgs.length,
-                    itemBuilder: (context, index) {
+                    itemCount: msgs.length + (_loadingOlder ? 1 : 0),
+                    itemBuilder: (context, rawIndex) {
+                      if (_loadingOlder && rawIndex == 0) {
+                        return const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+                        );
+                      }
+                      final index = _loadingOlder ? rawIndex - 1 : rawIndex;
                       final msg = msgs[index];
                       final isMine = msg.senderId == _currentUserId;
                       return Align(
@@ -991,7 +1061,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                                 _buildMediaBubble(msg, isMine, theme)
                               else
                                 Text(
-                                  msg.content,
+                                  _displayText(msg.content),
                                   style: TextStyle(
                                     color: isMine ? Colors.white : theme.textTheme.bodyMedium?.color,
                                   ),
@@ -1023,7 +1093,10 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
               ),
             ),
             // Typing indicator (driven by ChatStore)
-            Consumer<ChatStore>(
+            ChatStoreSelect<bool>(
+              messages: false,
+              presence: true,
+              select: (s) => s.isUserTyping(widget.conversation.userId),
               builder: (context, chatStore, child) {
                 final chatIdForUi = widget.conversation.userId;
                 final isTyping = chatStore.isUserTyping(chatIdForUi);
@@ -1100,6 +1173,14 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
   }
 }
 
+/// A shared post without a photo is sent as `FORWARDED_POST:<id>|<caption>`; show only the caption.
+String _displayText(String content) {
+  if (!content.startsWith('FORWARDED_POST:')) return content;
+  final i = content.indexOf('|');
+  final caption = i < 0 ? '' : content.substring(i + 1).trim();
+  return caption.isEmpty ? 'Shared a post' : caption;
+}
+
 extension _MediaWidgets on _ChatDetailScreenState {
   Widget _buildMediaBubble(Message msg, bool isMine, ThemeData theme) {
     final url = msg.mediaUrl!;
@@ -1108,15 +1189,19 @@ extension _MediaWidgets on _ChatDetailScreenState {
 
     Widget childWidget;
 
-    if (_isImageUrl(url)) {
-      // Check for forwarded post token
-      final content = msg.content;
-      final forwardedPrefix = 'FORWARDED_POST:';
-      if (content.startsWith(forwardedPrefix)) {
+    // A shared post carries its photo link, which may have no file extension,
+    // so it is shown as a photo whenever it is not a video.
+    final content = msg.content;
+    const forwardedPrefix = 'FORWARDED_POST:';
+    final isForwardedPost = content.startsWith(forwardedPrefix) && !isVideoMedia(url);
+
+    if (isForwardedPost || _isImageUrl(url)) {
+      if (isForwardedPost) {
         try {
           final parts = content.split('|');
           final token = parts.first; 
           final idStr = token.substring(forwardedPrefix.length);
+          final caption = parts.length > 1 ? parts.sublist(1).join('|').trim() : '';
           final postId = int.tryParse(idStr);
           if (postId != null) {
             // Forwarded post logic - fetch post (network only mostly)
@@ -1137,14 +1222,39 @@ extension _MediaWidgets on _ChatDetailScreenState {
                           builder: (_) => FullscreenImageViewer(imageUrl: url)));
                 }
               },
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.network(
-                  url,
-                  width: 200,
-                  height: 200,
-                  fit: BoxFit.cover,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: BlurUpImage(url, w: kImageMedium,
+                      width: 200,
+                      height: 200,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) => Container(
+                        width: 200, height: 200,
+                        color: AppColors.border,
+                        child: const Icon(Icons.broken_image, color: AppColors.mutedSolid),
+                      ),
+                    ),
+                  ),
+                  if (caption.isNotEmpty)
+                    SizedBox(
+                      width: 200,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          caption,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isMine ? Colors.white : theme.textTheme.bodyMedium?.color,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             );
           } else {
@@ -1172,8 +1282,7 @@ extension _MediaWidgets on _ChatDetailScreenState {
             },
           );
         } else {
-          imageDisplay = Image.network(
-            url,
+          imageDisplay = BlurUpImage(url, w: kImageMedium,
             width: 200,
             height: 200,
             fit: BoxFit.cover,
@@ -1260,12 +1369,14 @@ extension _MediaWidgets on _ChatDetailScreenState {
         },
       );
     } else {
+      // Only real audio files say "Audio"; anything else (PDF, document, ...) is a file.
+      final audio = isAudioMedia(url);
       childWidget = Row(
         mainAxisSize: MainAxisSize.min,
-        children: const [
-          Icon(Icons.audiotrack, color: AppColors.primary),
-          SizedBox(width: 6),
-          Text('Audio attachment'),
+        children: [
+          Icon(audio ? Icons.audiotrack : Icons.insert_drive_file_outlined, color: AppColors.primary),
+          const SizedBox(width: 6),
+          Text(audio ? 'Audio attachment' : 'File attachment'),
         ],
       );
     }
@@ -1392,8 +1503,7 @@ extension _MediaWidgets on _ChatDetailScreenState {
           if (isMedia)
             ClipRRect(
               borderRadius: BorderRadius.circular(4),
-              child: Image.network(
-                msg.replyToStatusPreview!,
+              child: Image(image: netImage(msg.replyToStatusPreview!, w: kImageMedium),
                 width: 32,
                 height: 32,
                 fit: BoxFit.cover,

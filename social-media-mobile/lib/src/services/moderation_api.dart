@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import 'api_service.dart';
+import 'http_client.dart';
 
 /// Reports for chat messages and groups, plus the appeal calls.
 ///
@@ -16,7 +17,7 @@ class ModerationApi {
   static Future<bool> _report(String path, String reason, String? details) async {
     final token = await ApiService.getToken();
     if (token == null) throw Exception('Not authenticated');
-    final r = await http.post(
+    final r = await httpClient.post(
       Uri.parse('${ApiConfig.baseUrl}/social$path'),
       headers: {..._json, 'Authorization': 'Bearer $token'},
       body: json.encode({
@@ -36,7 +37,7 @@ class ModerationApi {
       _report('/conversations/$conversationId/report', reason, details);
 
   static Future<dynamic> _appeal(String path, Map<String, dynamic> body) async {
-    final r = await http.post(Uri.parse('${ApiConfig.baseUrl}/auth/appeals$path'), headers: _json, body: json.encode(body));
+    final r = await httpClient.post(Uri.parse('${ApiConfig.baseUrl}/auth/appeals$path'), headers: _json, body: json.encode(body));
     dynamic data;
     try {
       data = r.body.isEmpty ? null : json.decode(r.body);

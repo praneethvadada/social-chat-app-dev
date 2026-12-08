@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import '../utils/media_type.dart';
 import 'natural_image.dart';
+import '../utils/net_image.dart';
 
 /// Displays a post's images (and video thumbnails), 1 to N of them — the
 /// single-item case defers entirely to [NaturalImage] (exact natural
@@ -44,7 +46,7 @@ class _PostMediaCarouselState extends State<PostMediaCarousel> {
   int _page = 0;
 
   bool _isVideo(String url) {
-    final u = url.toLowerCase();
+    final u = mediaPath(url);
     return u.endsWith('.mp4') || u.endsWith('.webm') || u.endsWith('.mov');
   }
 
@@ -63,7 +65,8 @@ class _PostMediaCarouselState extends State<PostMediaCarousel> {
       Widget content = _isVideo(url)
           ? (widget.videoThumbnailBuilder?.call(url) ?? const SizedBox.shrink())
           : NaturalImage(
-              provider: NetworkImage(url),
+              provider: netImage(url, w: kImageLarge),
+              preview: previewImage(url),
               maxHeight: widget.maxHeight,
               onTap: widget.onTapImage != null ? () => widget.onTapImage!(url) : null,
             );
@@ -96,7 +99,7 @@ class _PostMediaCarouselState extends State<PostMediaCarousel> {
               }
               return GestureDetector(
                 onTap: widget.onTapImage != null ? () => widget.onTapImage!(url) : null,
-                child: Image.network(url, fit: BoxFit.contain, width: double.infinity),
+                child: BlurUpImage(url, w: kImageLarge, fit: BoxFit.contain, width: double.infinity),
               );
             },
           ),

@@ -15,6 +15,7 @@ import '../../services/api_service.dart';
 import '../../services/chat_websocket_service.dart';
 import '../../models/selected_media.dart';
 import '../../services/group_api.dart';
+import '../../services/firebase_messaging_service.dart';
 import '../../services/media_service.dart';
 import '../../services/group_call_signaling_service.dart';
 import '../../services/call_api.dart';
@@ -22,6 +23,7 @@ import '../../components/report_sheet.dart';
 import '../../components/squircle_avatar.dart';
 import 'group_info_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 /// G1: group conversation screen.
 /// Sends over REST (response is the delivery ack); receives live messages via
@@ -51,6 +53,11 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   /// Newest first (rendered in a reversed ListView).
   final List<Message> _messages = [];
   bool _loading = true;
+  // Paging: page 0 = newest 50; older pages load when scrolling up.
+  static const int _pageSize = 50;
+  int _page = 0;
+  bool _hasMore = true;
+  bool _loadingOlder = false;
   int _myId = 0;
   void Function()? _unsubscribe;
 
@@ -129,6 +136,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   void initState() {
+    FirebaseMessagingService.setActiveGroupId(widget.group.id);
     super.initState();
     _init();
     _controller.addListener(_onMessageTextChanged);
@@ -136,10 +144,19 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
   }
 
   Future<void> _init() async {
+    _scrollController.addListener(_onScroll);
     _myId = await ApiService.getUserId() ?? 0;
-    await _loadMembers();
-    await _loadMessages();
-    _subscribe();
+    // Instant: last saved messages for this group, then refresh from the server.
+    final saved = await GroupApi.cachedMessages(widget.group.id);
+    if (saved != null && saved.isNotEmpty && mounted && _messages.isEmpty) {
+      setState(() {
+        _messages.addAll(saved);
+        _loading = false;
+      });
+    }
+    _subscribe(); // live messages from now on, while the refresh runs
+    // Members and messages in parallel (they used to load one after the other).
+    await Future.wait([_loadMembers(), _loadMessages()]);
     // Clears the unread badge on the Connect list; failures are non-fatal.
     GroupApi.markRead(widget.group.id).catchError((_) {});
     _refreshActiveGroupCall();
@@ -195,17 +212,56 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   Future<void> _loadMessages() async {
     try {
-      final msgs = await GroupApi.fetchMessages(widget.group.id);
+      final msgs = await GroupApi.fetchMessages(widget.group.id, size: _pageSize); // newest-first
       if (!mounted) return;
       setState(() {
+        // Keep messages still being sent (no server id yet) and anything older than this page
+        // (loaded by scrolling up); replace the rest with the server's copy.
+        final serverIds = msgs.map((m) => m.id).toSet();
+        final serverClientIds = msgs.map((m) => m.clientMessageId).whereType<String>().toSet();
+        final pending = _messages.where((m) => m.id == 0 && !serverClientIds.contains(m.clientMessageId)).toList();
+        final oldest = msgs.isEmpty ? null : msgs.last.createdAt;
+        final older = oldest == null
+            ? <Message>[]
+            : _messages.where((m) => m.id != 0 && !serverIds.contains(m.id) && m.createdAt.isBefore(oldest)).toList();
         _messages
           ..clear()
-          ..addAll(msgs); // backend returns newest-first
+          ..addAll(pending)
+          ..addAll(msgs)
+          ..addAll(older);
+        if (_page == 0) _hasMore = msgs.length >= _pageSize;
         _loading = false;
       });
     } catch (e) {
       if (mounted) setState(() => _loading = false);
-      Fluttertoast.showToast(msg: 'Failed to load messages');
+      if (_messages.isEmpty) Fluttertoast.showToast(msg: 'Failed to load messages');
+    }
+  }
+
+  void _onScroll() {
+    // reverse: true list, so the oldest messages are at maxScrollExtent.
+    if (_scrollController.hasClients &&
+        _scrollController.position.pixels >= _scrollController.position.maxScrollExtent - 300) {
+      _loadOlder();
+    }
+  }
+
+  Future<void> _loadOlder() async {
+    if (_loadingOlder || !_hasMore || _loading || _searchResults != null) return;
+    setState(() => _loadingOlder = true);
+    try {
+      final older = await GroupApi.fetchMessages(widget.group.id, page: _page + 1, size: _pageSize);
+      if (!mounted) return;
+      setState(() {
+        _page++;
+        _hasMore = older.length >= _pageSize;
+        final have = _messages.map((m) => m.id).toSet();
+        _messages.addAll(older.where((m) => !have.contains(m.id)));
+      });
+    } catch (_) {
+      // Try again on the next scroll.
+    } finally {
+      if (mounted) setState(() => _loadingOlder = false);
     }
   }
 
@@ -290,6 +346,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
 
   @override
   void dispose() {
+    FirebaseMessagingService.setActiveGroupId(null);
     _unsubscribe?.call();
     // Flush any pending debounced draft save immediately instead of losing
     // it — must read .text and cancel the timer BEFORE disposing the
@@ -411,8 +468,13 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                         controller: _scrollController,
                         reverse: true,
                         padding: const EdgeInsets.all(12),
-                        itemCount: _messages.length,
-                        itemBuilder: (context, i) => _bubble(_messages[i], primary),
+                        itemCount: _messages.length + (_loadingOlder ? 1 : 0),
+                        itemBuilder: (context, i) => i >= _messages.length
+                            ? const Padding(
+                                padding: EdgeInsets.symmetric(vertical: 8),
+                                child: Center(child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))),
+                              )
+                            : _bubble(_messages[i], primary),
                       ),
           ),
           if (_replyingTo != null) _replyPreviewBar(),
@@ -488,7 +550,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       final picker = ImagePicker();
       final XFile? picked = video
           ? await picker.pickVideo(source: ImageSource.gallery)
-          : await picker.pickImage(source: ImageSource.gallery);
+          : await picker.pickImage(source: ImageSource.gallery, maxWidth: 1920, maxHeight: 1920, imageQuality: 85);
       if (picked == null) return;
 
       final clientId = const Uuid().v4();
@@ -960,8 +1022,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       padding: const EdgeInsets.only(bottom: 4),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
-        child: Image.network(
-          msg.mediaUrl!,
+        child: BlurUpImage(msg.mediaUrl!, w: kImageMedium,
           width: 180,
           fit: BoxFit.cover,
           errorBuilder: (_, __, ___) =>

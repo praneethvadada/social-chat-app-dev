@@ -98,6 +98,12 @@ public class User {
     @Column
     private LocalDateTime lastLogin;
 
+    /** Set when too many wrong passwords lock the account; login is refused until then (or until an admin unlocks it). */
+    @Column
+    private LocalDateTime lockedUntil;
+    public LocalDateTime getLockedUntil() { return lockedUntil; }
+    public void setLockedUntil(LocalDateTime v) { this.lockedUntil = v; }
+
     /** When set, the account is in its 7-day "deleted, can still come back" window and is purged at this time. */
     @Column
     private LocalDateTime deletionScheduledAt;

@@ -48,6 +48,8 @@ public class S3StorageService {
             java.util.Map.entry(".zip", "application/zip"), java.util.Map.entry(".heif", "image/heif"),
             java.util.Map.entry(".3gpp", "video/3gpp"), java.util.Map.entry(".csv", "text/csv"), java.util.Map.entry(".rtf", "application/rtf"));
 
+    private static final java.util.Set<String> FAST_START_EXTS = java.util.Set.of(".mp4", ".mov", ".3gp", ".3gpp", ".m4a");
+
     public String storeFile(MultipartFile file) {
         return storeFile(file, null);
     }
@@ -84,7 +86,16 @@ public class S3StorageService {
                     .metadata(ownerUserId == null ? java.util.Map.of() : java.util.Map.of("owner", String.valueOf(ownerUserId)))
                     .build();
             
-            s3Client.putObject(putObjectRequest, RequestBody.fromInputStream(file.getInputStream(), file.getSize()));
+            RequestBody body = RequestBody.fromInputStream(file.getInputStream(), file.getSize());
+            // Videos: put the index in front so phones can start playing before the whole file arrives.
+            if (FAST_START_EXTS.contains(fileExtension) && file.getSize() <= 80L * 1024 * 1024) {
+                byte[] reordered = com.socialmedia.social.media.VideoFastStart.apply(file.getBytes());
+                if (reordered != null) {
+                    body = RequestBody.fromBytes(reordered);
+                    log.info("Video {} reordered for fast start", uniqueFileName);
+                }
+            }
+            s3Client.putObject(putObjectRequest, body);
             
             // Return ONLY the S3 key (not full URL)
             log.info("File uploaded successfully to S3 with key: {}", uniqueFileName);
@@ -117,6 +128,11 @@ public class S3StorageService {
                     .build();
             
             s3Client.deleteObject(deleteObjectRequest);
+            for (int w : new int[]{160, 640, 1080}) { // resized copies made by MediaController
+                try {
+                    s3Client.deleteObject(b -> b.bucket(bucketName).key("variants/w" + w + "/" + fileName));
+                } catch (Exception ignored) { }
+            }
             log.info("File deleted successfully from S3: {}", fileName);
         } catch (Exception ex) {
             log.error("Could not delete file " + fileUrl, ex);
@@ -142,6 +158,8 @@ public class S3StorageService {
 
     private String extractFileNameFromUrl(String fileUrl) {
         // Extract filename from URL like: https://bucket.s3.region.amazonaws.com/filename.jpg
+        int q = fileUrl.indexOf('?');
+        if (q >= 0) fileUrl = fileUrl.substring(0, q);
         if (fileUrl.contains("/")) {
             return fileUrl.substring(fileUrl.lastIndexOf("/") + 1);
         }

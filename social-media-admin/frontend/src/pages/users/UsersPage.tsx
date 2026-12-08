@@ -46,7 +46,7 @@ export default function UsersPage() {
                 <td className="px-3 py-2"><Link to={`/users/${u.id}`} className="font-medium text-primary hover:underline">@{u.username}</Link>
                   {u.verified && <BadgeCheck aria-label="Verified" className="ml-1 inline size-3.5 text-info" />}<div className="text-xs text-muted">{u.fullName ?? '—'} · #{u.id}</div></td>
                 <td className="px-3 py-2">{u.email ?? '—'}</td>
-                <td className="px-3 py-2"><StatusBadge value={u.status} /></td>
+                <td className="px-3 py-2 whitespace-nowrap"><StatusBadge value={u.status} />{u.loginLocked && <span className="ml-1 rounded bg-warning/15 px-1.5 py-0.5 text-xs text-warning" title="Locked after too many wrong passwords">Login locked</span>}</td>
                 <td className="px-3 py-2 tabular-nums">{n(u.followers)}</td><td className="px-3 py-2 tabular-nums">{n(u.posts)}</td>
                 <td className="px-3 py-2 tabular-nums">{u.reportsReceived > 0 ? <span className="font-medium text-warning">{u.reportsReceived}</span> : 0}</td>
                 <td className="px-3 py-2 tabular-nums">{u.violations}</td>

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/media_type.dart';
 import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -22,6 +23,7 @@ import '../../responsive/breakpoints.dart';
 import '../../models/group.dart';
 import '../../services/group_api.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
@@ -704,7 +706,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
                           colors: [art2, art],
                         ),
                   image: hasCover
-                      ? DecorationImage(image: NetworkImage(resolvedCover), fit: BoxFit.cover)
+                      ? DecorationImage(image: netImage(resolvedCover, w: kImageLarge), fit: BoxFit.cover)
                       : null,
                 ),
                 child: Stack(
@@ -978,9 +980,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
     final hasMedia = post.imageUrls.isNotEmpty;
     final mediaUrl = hasMedia ? post.imageUrls.first : null;
     final isVideo = mediaUrl != null &&
-        (mediaUrl.toLowerCase().endsWith('.mp4') ||
-         mediaUrl.toLowerCase().endsWith('.webm') ||
-         mediaUrl.toLowerCase().endsWith('.mov'));
+        (mediaPath(mediaUrl).endsWith('.mp4') ||
+         mediaPath(mediaUrl).endsWith('.webm') ||
+         mediaPath(mediaUrl).endsWith('.mov'));
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
@@ -1009,8 +1011,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
                       ),
                     )
                   else
-                    Image.network(
-                      mediaUrl!,
+                    Image(image: netImage(mediaUrl!, w: kImageMedium),
                       fit: BoxFit.cover,
                       errorBuilder: (context, error, stackTrace) {
                         return Container(
@@ -1109,8 +1110,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
                     ),
                   )
                 else
-                  Image.network(
-                    mediaUrl,
+                  Image(image: netImage(mediaUrl, w: kImageMedium),
                     fit: BoxFit.cover,
                     errorBuilder: (_, __, ___) => Container(
                       color: AppColors.border,

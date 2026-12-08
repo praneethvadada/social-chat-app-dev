@@ -81,6 +81,15 @@ public class UserController {
     @PreAuthorize("hasAuthority('PERM_users.enforce')")
     public Map<String, Object> revoke(@PathVariable Long id, @Valid @RequestBody ReasonBody b) { return Map.of("sessionsRevoked", service.revokeSessions(id, b.reason())); }
 
+    public record UnlockBody(@Size(max = 1000) String reason) {}
+
+    /** Lifts the automatic lock that 5 wrong passwords put on an account. */
+    @PostMapping("/{id}/unlock-login")
+    @PreAuthorize("hasAuthority('PERM_users.enforce')")
+    public Map<String, Object> unlockLogin(@PathVariable Long id, @Valid @RequestBody(required = false) UnlockBody b) {
+        return Map.of("unlocked", true, "wasLocked", service.unlockLogin(id, b == null ? null : b.reason()));
+    }
+
     @PostMapping("/{id}/notes")
     @PreAuthorize("hasAnyAuthority('PERM_users.enforce','PERM_reports.manage')")
     public Map<String, Object> note(@PathVariable Long id, @Valid @RequestBody NoteBody b, @AuthenticationPrincipal AdminPrincipal a) {

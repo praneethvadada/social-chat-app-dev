@@ -43,7 +43,7 @@ class MediaPicker {
   /// free (maxImagesPerPost minus what's already selected) so repeated
   /// "add more" picks can't push the post's total past the cap.
   Future<ImagePickResult> pickImages({int? limit}) async {
-    final List<XFile>? files = await _picker.pickMultiImage(imageQuality: 85, limit: limit);
+    final List<XFile>? files = await _picker.pickMultiImage(imageQuality: 85, maxWidth: 1920, maxHeight: 1920, limit: limit);
     if (files == null) return const ImagePickResult([], []);
     final out = <SelectedMedia>[];
     final skipped = <String>[];
@@ -74,7 +74,7 @@ class MediaPicker {
   }
 
   Future<SelectedMedia?> takePhoto() async {
-    final XFile? file = await _picker.pickImage(source: ImageSource.camera, imageQuality: 85);
+    final XFile? file = await _picker.pickImage(source: ImageSource.camera, imageQuality: 85, maxWidth: 1920, maxHeight: 1920);
     if (file == null) return null;
     await _throwIfTooLarge(file);
     return MediaService.fromFile(File(file.path), MediaType.image);

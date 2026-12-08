@@ -1,11 +1,14 @@
 import 'dart:convert';
 
+import '../utils/json_async.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/api_config.dart';
 import '../models/group.dart';
 import '../models/message.dart';
 import 'api_service.dart';
+import 'http_client.dart';
+import 'local_cache.dart';
 
 /// REST client for GROUP conversations (G1).
 /// All routes go through the gateway: /api/social/conversations/** -> chats-service.
@@ -28,7 +31,7 @@ class GroupApi {
     String? description,
     required List<int> memberIds,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/group'),
       headers: await _headers(),
       body: jsonEncode({
@@ -46,19 +49,42 @@ class GroupApi {
 
   static Future<List<GroupSummary>> fetchMyGroups() async {
     final response =
-        await http.get(Uri.parse('$_base/groups'), headers: await _headers());
+        await httpClient.get(Uri.parse('$_base/groups'), headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to load groups (${response.statusCode})');
     }
-    final list = jsonDecode(response.body) as List;
+    LocalCache.put('groups', response.body);
+    final list = await decodeJsonAsync(response.body) as List;
     return list
         .map((e) => GroupSummary.fromJson(e as Map<String, dynamic>))
         .toList();
   }
 
+  /// Groups as last saved on this device (instant), or null.
+  static Future<List<GroupSummary>?> cachedGroups() async {
+    final list = LocalCache.listOf(await LocalCache.getJson('groups'));
+    if (list == null) return null;
+    try {
+      return list.map((e) => GroupSummary.fromJson(e as Map<String, dynamic>)).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Latest page of a group's messages as last saved on this device (newest first), or null.
+  static Future<List<Message>?> cachedMessages(int conversationId) async {
+    final list = LocalCache.listOf(await LocalCache.getJson('group_$conversationId'));
+    if (list == null) return null;
+    try {
+      return list.map((e) => Message.fromJson(e as Map<String, dynamic>)).toList();
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Marks the group read for the current user — clears its unread badge.
   static Future<void> markRead(int conversationId) async {
-    await http.post(
+    await httpClient.post(
       Uri.parse('$_base/$conversationId/read'),
       headers: await _headers(),
     );
@@ -67,14 +93,15 @@ class GroupApi {
   /// Newest-first page of group messages.
   static Future<List<Message>> fetchMessages(int conversationId,
       {int page = 0, int size = 50}) async {
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$_base/$conversationId/messages?page=$page&size=$size'),
       headers: await _headers(),
     );
     if (response.statusCode != 200) {
       throw Exception('Failed to load messages (${response.statusCode})');
     }
-    final body = jsonDecode(response.body) as Map<String, dynamic>;
+    if (page == 0) LocalCache.put('group_$conversationId', response.body);
+    final body = await decodeJsonAsync(response.body) as Map<String, dynamic>;
     final content = body['content'] as List? ?? [];
     return content
         .map((e) => Message.fromJson(e as Map<String, dynamic>))
@@ -88,7 +115,7 @@ class GroupApi {
   /// for its one-time initial load instead, then start syncing from there.
   static Future<ConversationSyncResult> sync(int conversationId, int cursor,
       {int limit = 200}) async {
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$_base/$conversationId/sync?cursor=$cursor&limit=$limit'),
       headers: await _headers(),
     );
@@ -102,7 +129,7 @@ class GroupApi {
   // ---------------- G2: roles & member management ----------------
 
   static Future<List<GroupMember>> fetchMembers(int conversationId) async {
-    final response = await http.get(
+    final response = await httpClient.get(
         Uri.parse('$_base/$conversationId/member-infos'),
         headers: await _headers());
     if (response.statusCode != 200) {
@@ -116,7 +143,7 @@ class GroupApi {
   /// Returns the ids that could NOT be added (reason never disclosed).
   static Future<List<int>> addMembers(
       int conversationId, List<int> memberIds) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/$conversationId/members'),
       headers: await _headers(),
       body: jsonEncode({'memberIds': memberIds}),
@@ -131,7 +158,7 @@ class GroupApi {
   }
 
   static Future<void> removeMember(int conversationId, int targetId) async {
-    final response = await http.delete(
+    final response = await httpClient.delete(
         Uri.parse('$_base/$conversationId/members/$targetId'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -139,7 +166,7 @@ class GroupApi {
 
   static Future<void> changeRole(
       int conversationId, int targetId, String role) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/$conversationId/members/$targetId/role'),
       headers: await _headers(),
       body: jsonEncode({'role': role}),
@@ -149,7 +176,7 @@ class GroupApi {
 
   static Future<void> transferOwnership(
       int conversationId, int newOwnerId) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/$conversationId/transfer-owner'),
       headers: await _headers(),
       body: jsonEncode({'newOwnerId': newOwnerId}),
@@ -158,7 +185,7 @@ class GroupApi {
   }
 
   static Future<void> leaveGroup(int conversationId) async {
-    final response = await http.post(Uri.parse('$_base/$conversationId/leave'),
+    final response = await httpClient.post(Uri.parse('$_base/$conversationId/leave'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
   }
@@ -168,7 +195,7 @@ class GroupApi {
     String? name,
     String? description,
   }) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/$conversationId/info'),
       headers: await _headers(),
       body: jsonEncode({
@@ -184,7 +211,7 @@ class GroupApi {
 
   /// Toggle a reaction on a message (same key removes it).
   static Future<void> reactToMessage(int messageId, String? reaction) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/messages/$messageId/reaction'),
       headers: await _headers(),
       body: jsonEncode({'reaction': reaction ?? ''}),
@@ -195,7 +222,7 @@ class GroupApi {
   /// Who reacted, and with what.
   static Future<List<Map<String, dynamic>>> fetchMessageReactions(
       int messageId) async {
-    final response = await http.get(
+    final response = await httpClient.get(
         Uri.parse('$_base/messages/$messageId/reactions'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -203,7 +230,7 @@ class GroupApi {
   }
 
   static Future<void> setPinned(int messageId, bool pinned) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/messages/$messageId/pin'),
       headers: await _headers(),
       body: jsonEncode({'pinned': pinned}),
@@ -212,7 +239,7 @@ class GroupApi {
   }
 
   static Future<List<Message>> fetchPinned(int conversationId) async {
-    final response = await http.get(
+    final response = await httpClient.get(
         Uri.parse('$_base/$conversationId/pinned'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -223,7 +250,7 @@ class GroupApi {
 
   /// Delete for everyone (own message, or any message if you moderate).
   static Future<void> deleteMessage(int messageId) async {
-    final response = await http.delete(
+    final response = await httpClient.delete(
         Uri.parse('$_base/messages/$messageId'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -231,7 +258,7 @@ class GroupApi {
 
   static Future<List<Message>> searchMessages(
       int conversationId, String query) async {
-    final response = await http.get(
+    final response = await httpClient.get(
       Uri.parse('$_base/$conversationId/search?q=${Uri.encodeQueryComponent(query)}'),
       headers: await _headers(),
     );
@@ -251,7 +278,7 @@ class GroupApi {
     String? whoCanPin,
     bool? approveNewMembers,
   }) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/$conversationId/permissions'),
       headers: await _headers(),
       body: jsonEncode({
@@ -268,14 +295,14 @@ class GroupApi {
 
   /// Current invite code (created on first call).
   static Future<String> fetchInviteCode(int conversationId) async {
-    final response = await http.get(Uri.parse('$_base/$conversationId/invite'),
+    final response = await httpClient.get(Uri.parse('$_base/$conversationId/invite'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
     return (jsonDecode(response.body) as Map<String, dynamic>)['code'].toString();
   }
 
   static Future<String> resetInviteCode(int conversationId) async {
-    final response = await http.post(
+    final response = await httpClient.post(
         Uri.parse('$_base/$conversationId/invite/reset'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -284,14 +311,14 @@ class GroupApi {
 
   /// Join via code. Returns JOINED / REQUESTED / ALREADY_MEMBER.
   static Future<String> joinByInvite(String code) async {
-    final response = await http.post(Uri.parse('$_base/invite/$code/join'),
+    final response = await httpClient.post(Uri.parse('$_base/invite/$code/join'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
     return (jsonDecode(response.body) as Map<String, dynamic>)['result'].toString();
   }
 
   static Future<List<GroupMember>> fetchJoinRequests(int conversationId) async {
-    final response = await http.get(
+    final response = await httpClient.get(
         Uri.parse('$_base/$conversationId/join-requests'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
@@ -302,7 +329,7 @@ class GroupApi {
 
   static Future<void> decideJoinRequest(
       int conversationId, int userId, bool accept) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/$conversationId/join-requests/$userId'),
       headers: await _headers(),
       body: jsonEncode({'accept': accept}),
@@ -312,7 +339,7 @@ class GroupApi {
 
   static Future<void> setNotifications(int conversationId,
       {String? level, int? muteHours}) async {
-    final response = await http.put(
+    final response = await httpClient.put(
       Uri.parse('$_base/$conversationId/notifications'),
       headers: await _headers(),
       body: jsonEncode({
@@ -328,7 +355,7 @@ class GroupApi {
   /// Ban = remove + prevent rejoin. Distinct from [removeMember].
   static Future<void> banMember(int conversationId, int targetId,
       {String? reason}) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/$conversationId/bans/$targetId'),
       headers: await _headers(),
       body: jsonEncode({if (reason != null) 'reason': reason}),
@@ -338,14 +365,14 @@ class GroupApi {
 
   /// Lift a ban. Does NOT re-add the user - they must be invited again.
   static Future<void> unbanMember(int conversationId, int targetId) async {
-    final response = await http.delete(
+    final response = await httpClient.delete(
         Uri.parse('$_base/$conversationId/bans/$targetId'),
         headers: await _headers());
     if (response.statusCode != 200) throw Exception(_errorOf(response));
   }
 
   static Future<List<GroupMember>> fetchBans(int conversationId) async {
-    final response = await http.get(Uri.parse('$_base/$conversationId/bans'),
+    final response = await httpClient.get(Uri.parse('$_base/$conversationId/bans'),
         headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to load bans (${response.statusCode})');
@@ -358,7 +385,7 @@ class GroupApi {
   /// GAP-3: copy a message into another conversation.
   static Future<Message> forwardMessage(
       int messageId, int targetConversationId) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/messages/$messageId/forward'),
       headers: await _headers(),
       body: jsonEncode({'targetConversationId': targetConversationId}),
@@ -386,7 +413,7 @@ class GroupApi {
     String? mediaType,
     String? mediaName,
   }) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/$conversationId/messages'),
       headers: await _headers(),
       body: jsonEncode({

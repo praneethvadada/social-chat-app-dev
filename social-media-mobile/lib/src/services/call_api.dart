@@ -5,6 +5,7 @@ import '../config/api_config.dart';
 import 'api_service.dart';
 import '../models/call_history.dart';
 import '../database/call_local_repository.dart';
+import 'http_client.dart';
 
 
 class CallApi {
@@ -17,7 +18,7 @@ class CallApi {
       final headers = <String, String>{};
       if (token != null) headers['Authorization'] = 'Bearer $token';
 
-      final res = await http.get(uri, headers: headers);
+      final res = await httpClient.get(uri, headers: headers);
       if (res.statusCode == 200) {
         return json.decode(res.body) as Map<String, dynamic>;
       }
@@ -38,7 +39,7 @@ class CallApi {
       final headers = {'Content-Type': 'application/json'};
       if (token != null) headers['Authorization'] = 'Bearer $token';
 
-      final res = await http.post(uri, body: json.encode(payload), headers: headers);
+      final res = await httpClient.post(uri, body: json.encode(payload), headers: headers);
       if (res.statusCode == 200 || res.statusCode == 201) {
         final body = json.decode(res.body) as Map<String, dynamic>;
         final id = body['id'];
@@ -60,7 +61,7 @@ class CallApi {
       final headers = <String, String>{};
       if (token != null) headers['Authorization'] = 'Bearer $token';
 
-      final res = await http.get(uri, headers: headers);
+      final res = await httpClient.get(uri, headers: headers);
       if (res.statusCode == 200) {
         return json.decode(res.body) as Map<String, dynamic>;
       }
@@ -80,7 +81,7 @@ class CallApi {
       final headers = {'Content-Type': 'application/json'};
       if (token != null) headers['Authorization'] = 'Bearer $token';
 
-      final res = await http.post(uri, body: json.encode({'agoraUid': agoraUid}), headers: headers);
+      final res = await httpClient.post(uri, body: json.encode({'agoraUid': agoraUid}), headers: headers);
       if (res.statusCode == 200) return null;
       if (res.statusCode == 409) return 'call_full';
       print('[CallApi] joinCallParticipant failed: ${res.statusCode} ${res.body}');
@@ -97,7 +98,7 @@ class CallApi {
       final token = await ApiService.getToken();
       final headers = <String, String>{};
       if (token != null) headers['Authorization'] = 'Bearer $token';
-      await http.post(uri, headers: headers);
+      await httpClient.post(uri, headers: headers);
     } catch (e) {
       print('[CallApi] leaveCallParticipant exception: $e');
     }
@@ -121,7 +122,7 @@ class CallApi {
 
       print('[CallApi] fetchCallHistory: authenticated=${token != null}, url=$uri');
 
-      final res = await http.get(uri, headers: headers);
+      final res = await httpClient.get(uri, headers: headers);
       print('[CallApi] fetchCallHistory: response status=${res.statusCode}, body=${res.body}');
       if (res.statusCode == 200) {
         final List<dynamic> data = json.decode(res.body);
@@ -152,7 +153,7 @@ class CallApi {
         'duration': duration,
       };
 
-      final res = await http.put(uri, body: json.encode(payload), headers: headers);
+      final res = await httpClient.put(uri, body: json.encode(payload), headers: headers);
       if (res.statusCode == 200) return true;
       print('[CallApi] updateCallStatus failed: ${res.statusCode} ${res.body}');
       return false;
@@ -174,7 +175,7 @@ class CallApi {
         'channelName': channelName,
       };
 
-      final res = await http.post(uri, body: json.encode(payload), headers: headers);
+      final res = await httpClient.post(uri, body: json.encode(payload), headers: headers);
       if (res.statusCode == 200) {
         print('[CallApi] rejectCallSignal succeeded');
         return true;
@@ -201,7 +202,7 @@ class CallApi {
         'isVideo': isVideo,
       };
 
-      final res = await http.post(uri, body: json.encode(payload), headers: headers);
+      final res = await httpClient.post(uri, body: json.encode(payload), headers: headers);
       if (res.statusCode == 200) {
         print('[CallApi] acceptCallSignal succeeded');
         return true;

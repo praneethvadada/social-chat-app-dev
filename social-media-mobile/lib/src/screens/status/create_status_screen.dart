@@ -67,7 +67,7 @@ class _CreateStatusScreenState extends State<CreateStatusScreen> {
       final picker = ImagePicker();
       final XFile? picked = video
           ? await picker.pickVideo(source: ImageSource.gallery)
-          : await picker.pickImage(source: ImageSource.gallery);
+          : await picker.pickImage(source: ImageSource.gallery, maxWidth: 1920, maxHeight: 1920, imageQuality: 85);
       if (picked == null) return;
       setState(() {
         _mediaFile = File(picked.path);

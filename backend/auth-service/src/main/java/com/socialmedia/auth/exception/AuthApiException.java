@@ -41,11 +41,22 @@ public class AuthApiException extends RuntimeException {
 
     private final ErrorCode errorCode;
     private final HttpStatus status;
+    /** Optional extra fields added to the JSON body (e.g. attemptsLeft, lockedSeconds). */
+    private final java.util.Map<String, Object> details;
 
     public AuthApiException(ErrorCode errorCode, String message, HttpStatus status) {
+        this(errorCode, message, status, java.util.Map.of());
+    }
+
+    public AuthApiException(ErrorCode errorCode, String message, HttpStatus status, java.util.Map<String, Object> details) {
         super(message);
         this.errorCode = errorCode;
         this.status = status;
+        this.details = details == null ? java.util.Map.of() : details;
+    }
+
+    public java.util.Map<String, Object> getDetails() {
+        return details;
     }
 
     public ErrorCode getErrorCode() {

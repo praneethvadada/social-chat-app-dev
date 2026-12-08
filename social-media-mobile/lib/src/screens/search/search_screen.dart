@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../utils/media_type.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -15,6 +16,7 @@ import '../../responsive/desktop_content_wrapper.dart';
 import '../user_profile_screen.dart';
 import 'hashtag_results_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   /// True when hosted as the persistent Discover tab (no back button, no
@@ -795,7 +797,7 @@ class _CreatorTile extends StatelessWidget {
   const _CreatorTile({required this.post});
 
   bool get _isVideo {
-    final url = post.imageUrls.first.toLowerCase();
+    final url = mediaPath(post.imageUrls.first);
     return url.endsWith('.mp4') || url.endsWith('.webm') || url.endsWith('.mov');
   }
 
@@ -818,8 +820,7 @@ class _CreatorTile extends StatelessWidget {
               children: [
                 _isVideo
                     ? Container(color: AppColors.accentSubtle200)
-                    : Image.network(
-                        post.imageUrls.first,
+                    : Image(image: netImage(post.imageUrls.first, w: kImageMedium),
                         fit: BoxFit.cover,
                         errorBuilder: (_, __, ___) => Container(color: AppColors.accentSubtle200),
                       ),

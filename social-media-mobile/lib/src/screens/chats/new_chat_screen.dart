@@ -4,6 +4,7 @@ import '../../models/message.dart';
 import '../../services/api_service.dart';
 import 'chat_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class NewChatScreen extends StatefulWidget {
   const NewChatScreen({super.key});
@@ -277,7 +278,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
                   radius: 28,
                   backgroundColor: theme.colorScheme.primary,
                   backgroundImage: (profilePictureUrl != null && profilePictureUrl.isNotEmpty)
-                      ? NetworkImage(profilePictureUrl)
+                      ? netImage(profilePictureUrl, w: kImageSmall)
                       : null,
                   onBackgroundImageError: (profilePictureUrl != null && profilePictureUrl.isNotEmpty)
                       ? (exception, stackTrace) {

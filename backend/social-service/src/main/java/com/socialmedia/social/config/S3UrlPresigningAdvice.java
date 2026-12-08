@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.socialmedia.social.controller.FileController;
+import com.socialmedia.social.media.MediaController;
+import com.socialmedia.social.media.MediaLinks;
 import com.socialmedia.social.service.S3StorageService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.MethodParameter;
@@ -44,6 +46,7 @@ public class S3UrlPresigningAdvice implements ResponseBodyAdvice<Object> {
 
     private final S3StorageService s3StorageService;
     private final ObjectMapper objectMapper;
+    private final MediaLinks mediaLinks;
 
     @Override
     public boolean supports(MethodParameter returnType, Class<? extends HttpMessageConverter<?>> converterType) {
@@ -53,7 +56,8 @@ public class S3UrlPresigningAdvice implements ResponseBodyAdvice<Object> {
         // presigned link that expires in an hour. Everywhere else in this
         // service, a returned URL is meant for immediate display, so it's
         // fair game to presign.
-        return returnType.getContainingClass() != FileController.class;
+        return returnType.getContainingClass() != FileController.class
+                && returnType.getContainingClass() != MediaController.class;
     }
 
     @Override
@@ -80,8 +84,9 @@ public class S3UrlPresigningAdvice implements ResponseBodyAdvice<Object> {
             while (fields.hasNext()) {
                 var entry = fields.next();
                 JsonNode value = entry.getValue();
-                if (value.isTextual() && s3StorageService.isS3Url(value.asText())) {
-                    obj.put(entry.getKey(), s3StorageService.presign(value.asText()));
+                String link = value.isTextual() ? displayLink(value.asText()) : null;
+                if (link != null) {
+                    obj.put(entry.getKey(), link);
                 } else {
                     rewriteUrls(value);
                 }
@@ -90,12 +95,25 @@ public class S3UrlPresigningAdvice implements ResponseBodyAdvice<Object> {
             ArrayNode arr = (ArrayNode) node;
             for (int i = 0; i < arr.size(); i++) {
                 JsonNode value = arr.get(i);
-                if (value.isTextual() && s3StorageService.isS3Url(value.asText())) {
-                    arr.set(i, objectMapper.getNodeFactory().textNode(s3StorageService.presign(value.asText())));
+                String link = value.isTextual() ? displayLink(value.asText()) : null;
+                if (link != null) {
+                    arr.set(i, objectMapper.getNodeFactory().textNode(link));
                 } else {
                     rewriteUrls(value);
                 }
             }
         }
+    }
+
+    /**
+     * Photos get our own long-lived media link (same link for ~2 weeks, so phones
+     * cache them, and the app can ask for a smaller size); videos and other files
+     * keep a 1-hour presigned S3 link. Null when the text isn't one of our files.
+     */
+    private String displayLink(String text) {
+        boolean ours = s3StorageService.isS3Url(text) || mediaLinks.isOwnLink(text);
+        String key = ours ? MediaLinks.keyOf(text) : null;
+        if (key == null) return null;
+        return MediaLinks.isImageKey(key) ? mediaLinks.linkFor(key) : s3StorageService.presign(key);
     }
 }

@@ -1,3 +1,5 @@
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
 
@@ -19,6 +21,9 @@ import '../theme/colors.dart';
 /// `post_detail_screen.dart`, and `create_post_screen.dart`.
 class NaturalImage extends StatefulWidget {
   final ImageProvider provider;
+  /// Optional tiny copy of the same photo: it gives the layout its shape right away
+  /// and is shown blurred until [provider] has loaded.
+  final ImageProvider? preview;
   final double? maxHeight;
   final BorderRadius? borderRadius;
   final VoidCallback? onTap;
@@ -30,6 +35,7 @@ class NaturalImage extends StatefulWidget {
   const NaturalImage({
     super.key,
     required this.provider,
+    this.preview,
     this.maxHeight,
     this.borderRadius,
     this.onTap,
@@ -45,6 +51,9 @@ class _NaturalImageState extends State<NaturalImage> {
   ImageStreamListener? _listener;
   Size? _naturalSize;
   bool _errored = false;
+  ImageStream? _previewStream;
+  ImageStreamListener? _previewListener;
+  Size? _previewSize;
 
   @override
   void didChangeDependencies() {
@@ -58,6 +67,7 @@ class _NaturalImageState extends State<NaturalImage> {
     if (oldWidget.provider != widget.provider) {
       _naturalSize = null;
       _errored = false;
+      _previewSize = null;
       _resolve();
     }
   }
@@ -80,12 +90,40 @@ class _NaturalImageState extends State<NaturalImage> {
       },
     );
     _stream!.addListener(_listener!);
+    _resolvePreview();
+  }
+
+  void _resolvePreview() {
+    if (_previewListener != null) _previewStream?.removeListener(_previewListener!);
+    _previewStream = null;
+    _previewListener = null;
+    if (widget.preview == null || _naturalSize != null) return;
+    _previewStream = widget.preview!.resolve(createLocalImageConfiguration(context));
+    _previewListener = ImageStreamListener(
+      (info, _) {
+        if (!mounted || _naturalSize != null) return;
+        setState(() => _previewSize = Size(info.image.width.toDouble(), info.image.height.toDouble()));
+      },
+      onError: (_, __) {},
+    );
+    _previewStream!.addListener(_previewListener!);
   }
 
   @override
   void dispose() {
     if (_listener != null) _stream?.removeListener(_listener!);
+    if (_previewListener != null) _previewStream?.removeListener(_previewListener!);
     super.dispose();
+  }
+
+  /// Fills the width at the photo's own shape (capped by maxHeight).
+  Widget _sized(Size natural, Widget child) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final maxW = constraints.maxWidth;
+      double h = maxW * natural.height / natural.width;
+      if (widget.maxHeight != null && h > widget.maxHeight!) h = widget.maxHeight!;
+      return SizedBox(width: maxW, height: h, child: child);
+    });
   }
 
   @override
@@ -98,6 +136,13 @@ class _NaturalImageState extends State<NaturalImage> {
         alignment: Alignment.center,
         child: Icon(Icons.broken_image_outlined, color: AppColors.mutedSolid, size: 32),
       );
+    } else if (_naturalSize == null && _previewSize != null) {
+      content = _sized(_previewSize!, ClipRect(
+        child: ImageFiltered(
+          imageFilter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+          child: Image(image: widget.preview!, fit: BoxFit.contain, gaplessPlayback: true),
+        ),
+      ));
     } else if (_naturalSize == null) {
       content = Container(
         height: widget.placeholderHeight,
@@ -110,20 +155,9 @@ class _NaturalImageState extends State<NaturalImage> {
         ),
       );
     } else {
-      content = LayoutBuilder(builder: (context, constraints) {
-        final maxW = constraints.maxWidth;
-        double h = maxW * _naturalSize!.height / _naturalSize!.width;
-        if (widget.maxHeight != null && h > widget.maxHeight!) {
-          h = widget.maxHeight!;
-        }
-        return SizedBox(
-          width: maxW,
-          height: h,
-          // contain, never cover — the whole image always stays visible,
-          // never force-cropped or force-stretched.
-          child: Image(image: widget.provider, fit: BoxFit.contain),
-        );
-      });
+      // contain, never cover — the whole image always stays visible,
+      // never force-cropped or force-stretched.
+      content = _sized(_naturalSize!, Image(image: widget.provider, fit: BoxFit.contain, gaplessPlayback: true));
     }
     if (widget.borderRadius != null) {
       content = ClipRRect(borderRadius: widget.borderRadius!, child: content);

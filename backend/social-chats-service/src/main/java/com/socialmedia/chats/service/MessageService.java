@@ -55,6 +55,7 @@ public class MessageService {
     private final com.socialmedia.chats.client.RestrictionClient restrictionClient;
     private final MessageReactionRepository reactionRepository;
     private final ConversationMemberRepository conversationMemberRepository;
+    private final com.socialmedia.chats.media.MediaLinks mediaLinks;
 
     @Value("${aws.s3.bucket-name:social-media-gidut-54513}")
     private String bucketName;
@@ -274,6 +275,15 @@ public class MessageService {
             }
         } catch (Exception e) {
             System.out.println("[MessageService] ⚠️ Group unread notification failed: " + e.getMessage());
+        }
+
+        // Push to members whose app is closed/backgrounded; tapping opens this group.
+        try {
+            fcmService.onNewGroupMessage(senderId, conversationId, request.getContent(),
+                    request.getMediaUrl() != null && !request.getMediaUrl().isEmpty(),
+                    conversationService.getMembers(conversationId));
+        } catch (Exception e) {
+            System.out.println("[MessageService] ⚠️ Group push failed: " + e.getMessage());
         }
 
         // Keep the group sorted by latest activity in the chats list.
@@ -661,24 +671,30 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public List<ConversationResponse> getConversations(Long userId) {
-        List<Long> conversationPartners = messageRepository.findConversationPartners(userId);
+        // 3 queries for the whole list (was 3 per chat): latest message per partner,
+        // deleted chats, unread counts. Same rules as before: a chat the user deleted is
+        // hidden, a partner with no profile is skipped, newest chat first.
+        java.util.Map<Long, Message> lastByPartner = new java.util.HashMap<>();
+        for (Message m : messageRepository.findLastMessagesWithAllPartners(userId)) {
+            Long partner = m.getSenderId().equals(userId) ? m.getReceiverId() : m.getSenderId();
+            if (partner == null) continue;
+            Message prev = lastByPartner.get(partner);
+            if (prev == null || m.getId() > prev.getId()) lastByPartner.put(partner, m);
+        }
+        java.util.Set<Long> deleted = new java.util.HashSet<>(chatDeletionRepository.findDeletedPartnerIds(userId));
+        java.util.Map<Long, Long> unreadBySender = new java.util.HashMap<>();
+        for (Object[] row : messageRepository.countUnreadBySender(userId)) {
+            if (row[0] != null) unreadBySender.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+        }
 
-        // Warm the user cache in one batch so we don't do N sequential REST calls.
-        userLookupClient.getUsers(conversationPartners);
+        List<Long> partners = lastByPartner.keySet().stream().filter(p -> !deleted.contains(p)).toList();
+        userLookupClient.getUsers(partners);
 
         List<ConversationResponse> conversations = new ArrayList<>();
-        for (Long partnerId : conversationPartners) {
-            if (chatDeletionRepository.hasUserDeletedConversation(userId, partnerId)) {
-                continue;
-            }
-
+        for (Long partnerId : partners) {
             UserSummary partner = userLookupClient.getUser(partnerId);
             if (partner == null) continue;
-
-            Message lastMessage = messageRepository.findLastMessageBetween(userId, partnerId);
-            if (lastMessage == null) continue;
-
-            Long unreadCount = messageRepository.countUnreadMessagesBetween(userId, partnerId);
+            Message lastMessage = lastByPartner.get(partnerId);
 
             ConversationResponse conversation = new ConversationResponse();
             conversation.setConversationId(lastMessage.getConversationId());
@@ -690,9 +706,8 @@ public class MessageService {
             conversation.setLastMessageContent(lastMessage.getContent());
             conversation.setLastMessageMediaUrl(lastMessage.getMediaUrl());
             conversation.setLastMessageTime(lastMessage.getCreatedAt());
-            conversation.setUnreadCount(unreadCount);
+            conversation.setUnreadCount(unreadBySender.getOrDefault(partnerId, 0L));
             conversation.setIsLastMessageFromMe(lastMessage.getSenderId().equals(userId));
-            // Online status is local to this service.
             conversation.setIsOnline(presenceService.isOnline(partnerId));
 
             conversations.add(conversation);
@@ -701,6 +716,7 @@ public class MessageService {
         conversations.sort((a, b) -> b.getLastMessageTime().compareTo(a.getLastMessageTime()));
         return conversations;
     }
+
 
     /** Phase 4: null clientMessageId means "not a retryable send" (e.g. group system messages) - never dedup those. */
     private MessageResponse findExistingByClientMessageId(Long senderId, String clientMessageId) {
@@ -768,15 +784,16 @@ public class MessageService {
 
     /** Build a full S3 URL from a stored key (no-op if already a URL or empty). */
     private String buildAvatarUrl(String keyOrUrl) {
-        if (keyOrUrl == null || keyOrUrl.isEmpty()) return keyOrUrl;
-        if (keyOrUrl.startsWith("http://") || keyOrUrl.startsWith("https://")) return keyOrUrl;
-        return String.format("https://%s.s3.%s.amazonaws.com/%s", bucketName, region, keyOrUrl);
+        return buildMediaUrl(keyOrUrl);
     }
 
+    /** Signed media link (served by social-service) for a stored key or S3 link; other links pass through. */
     private String buildMediaUrl(String keyOrUrl) {
         if (keyOrUrl == null || keyOrUrl.isEmpty()) return keyOrUrl;
-        if (keyOrUrl.startsWith("http")) return keyOrUrl;
-        return String.format("https://%s.s3.%s.amazonaws.com/%s", bucketName, region, keyOrUrl);
+        String key = keyOrUrl.startsWith("http") ? com.socialmedia.chats.media.MediaLinks.keyOf(keyOrUrl) : keyOrUrl;
+        if (key == null || !com.socialmedia.chats.media.MediaLinks.isSafeKey(key)) return keyOrUrl;
+        if (keyOrUrl.startsWith("http") && !keyOrUrl.contains(".amazonaws.com/") && !mediaLinks.isOwnLink(keyOrUrl)) return keyOrUrl;
+        return mediaLinks.linkFor(key);
     }
 
     @Transactional

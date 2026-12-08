@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import '../config/api_config.dart';
 import '../models/status.dart';
 import 'api_service.dart';
+import 'http_client.dart';
 
 /// REST client for 24-hour statuses (S1).
 /// Routes through the gateway: /api/social/statuses/** -> social-service.
@@ -22,7 +23,7 @@ class StatusApi {
 
   static Future<StatusFeed> fetchFeed() async {
     final response =
-        await http.get(Uri.parse('$_base/feed'), headers: await _headers());
+        await httpClient.get(Uri.parse('$_base/feed'), headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to load statuses (${response.statusCode})');
     }
@@ -63,7 +64,7 @@ class StatusApi {
   /// S4 (§R): my expired statuses. Owner-scoped by the backend.
   static Future<List<StatusItem>> fetchArchive() async {
     final response =
-        await http.get(Uri.parse('$_base/archive'), headers: await _headers());
+        await httpClient.get(Uri.parse('$_base/archive'), headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to load archive (${response.statusCode})');
     }
@@ -73,7 +74,7 @@ class StatusApi {
   }
 
   static Future<StatusItem> _create(Map<String, dynamic> body) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse(_base),
       headers: await _headers(),
       body: jsonEncode(body),
@@ -91,7 +92,7 @@ class StatusApi {
   /// Returns null when the status is gone (expired or deleted) or the caller
   /// may not see it, so callers can show a plain message instead of an error.
   static Future<UserStatusGroup?> fetchOne(int statusId) async {
-    final res = await http.get(Uri.parse('$_base/$statusId'),
+    final res = await httpClient.get(Uri.parse('$_base/$statusId'),
         headers: await _headers());
     if (res.statusCode == 404 || res.statusCode == 403) return null;
     if (res.statusCode != 200) {
@@ -101,7 +102,7 @@ class StatusApi {
   }
 
   static Future<void> react(int statusId, String? reaction) async {
-    final response = await http.post(
+    final response = await httpClient.post(
       Uri.parse('$_base/$statusId/reaction'),
       headers: await _headers(),
       body: jsonEncode({'reaction': reaction ?? ''}),
@@ -113,7 +114,7 @@ class StatusApi {
 
   /// Viewers of one of MY statuses. The backend rejects this for anyone else.
   static Future<List<StatusViewer>> fetchViewers(int statusId) async {
-    final response = await http.get(Uri.parse('$_base/$statusId/viewers'),
+    final response = await httpClient.get(Uri.parse('$_base/$statusId/viewers'),
         headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to load viewers (${response.statusCode})');
@@ -126,13 +127,13 @@ class StatusApi {
   /// Best-effort: a failed view-mark must never break the viewer UI.
   static Future<void> markViewed(int statusId) async {
     try {
-      await http.post(Uri.parse('$_base/$statusId/view'),
+      await httpClient.post(Uri.parse('$_base/$statusId/view'),
           headers: await _headers());
     } catch (_) {}
   }
 
   static Future<void> delete(int statusId) async {
-    final response = await http.delete(Uri.parse('$_base/$statusId'),
+    final response = await httpClient.delete(Uri.parse('$_base/$statusId'),
         headers: await _headers());
     if (response.statusCode != 200) {
       throw Exception('Failed to delete status (${response.statusCode})');

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,6 +46,40 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
   int _loginMethod = 0;
   bool _phoneValid = false;
 
+  /// Shown under the password field: attempts left after a wrong password, or the lock countdown.
+  String? _loginNotice;
+  DateTime? _lockedUntil;
+  Timer? _lockTimer;
+
+  bool get _isLocked => _lockedUntil != null && DateTime.now().isBefore(_lockedUntil!);
+
+  void _startLockCountdown(int seconds) {
+    _lockTimer?.cancel();
+    setState(() {
+      _lockedUntil = DateTime.now().add(Duration(seconds: seconds));
+      _loginNotice = null;
+    });
+    _lockTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) return t.cancel();
+      if (!_isLocked) {
+        t.cancel();
+        setState(() {
+          _lockedUntil = null;
+          _loginNotice = 'You can try logging in again now.';
+        });
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  String _lockCountdownText() {
+    final left = _lockedUntil!.difference(DateTime.now());
+    final m = left.inMinutes;
+    final s = (left.inSeconds % 60).toString().padLeft(2, '0');
+    return 'Account locked after too many wrong passwords.\nTry again in $m:$s, or reset your password.';
+  }
+
   late final AnimationController _animController;
   late final Animation<Offset> _slide;
   late final Animation<double> _fade;
@@ -69,6 +104,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
 
   @override
   void dispose() {
+    _lockTimer?.cancel();
     _userCtrl.dispose();
     _phoneCtrl.dispose();
     _passCtrl.dispose();
@@ -96,7 +132,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
       snack.showSnackBar(const SnackBar(content: Text('Enter a valid phone number for the selected country')));
       return;
     }
-    setState(() => _isLoading = true);
+    if (_isLocked) {
+      snack.showSnackBar(SnackBar(content: Text(_lockCountdownText().replaceAll('\n', ' '))));
+      return;
+    }
+    setState(() {
+      _isLoading = true;
+      _loginNotice = null;
+    });
     try {
       // Clear cached data from previous user before login
       ref.read(postProvider.notifier).clearPosts();
@@ -166,6 +209,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
       }
 
       await _completeLoginFlow(snack);
+    } on AccountLockedException catch (e) {
+      if (e.lockedSeconds > 0) {
+        _startLockCountdown(e.lockedSeconds);
+      } else {
+        setState(() => _loginNotice = e.message);
+      }
+      snack.showSnackBar(SnackBar(content: Text(e.message)));
+    } on WrongPasswordException catch (e) {
+      setState(() => _loginNotice = e.attemptsLeft == null
+          ? e.message
+          : 'Wrong email/username or password. ${e.attemptsLeft} ${e.attemptsLeft == 1 ? 'attempt' : 'attempts'} left '
+              'before your account is locked for 15 minutes.');
+      snack.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
       final msg = e.toString().replaceFirst('Exception: ', '');
       snack.showSnackBar(SnackBar(content: Text(msg.isNotEmpty ? msg : 'Login failed')));
@@ -489,6 +545,32 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                             onPressed: () => setState(() => _obscure = !_obscure),
                           ),
                         ),
+                        if (_isLocked || _loginNotice != null) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            decoration: BoxDecoration(
+                              color: (_isLocked ? Colors.red : Colors.orange).withAlpha(28),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: (_isLocked ? Colors.red : Colors.orange).withAlpha(110)),
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(_isLocked ? Icons.lock_clock : Icons.info_outline,
+                                    size: 18, color: _isLocked ? Colors.red : Colors.orange),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _isLocked ? _lockCountdownText() : _loginNotice!,
+                                    style: TextStyle(fontSize: 13, color: _isLocked ? Colors.red : Colors.orange.shade800),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 18),
                         // Gradient login button with shadow
                         Container(

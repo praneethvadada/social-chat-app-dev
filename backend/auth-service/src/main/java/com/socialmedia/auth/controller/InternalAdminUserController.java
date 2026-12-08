@@ -44,11 +44,20 @@ public class InternalAdminUserController {
         m.put("twoFactorEnabled", rs.getBoolean("two_factor_enabled"));
         m.put("status", rs.getString("mod_status"));
         m.put("lastLogin", ts(rs.getTimestamp("last_login"))); m.put("createdAt", ts(rs.getTimestamp("created_at")));
+        // Wrong-password lock (separate from moderation bans/suspensions). Old locks kept the lock time in last_login.
+        boolean nonLocked = rs.getBoolean("account_non_locked");
+        Timestamp lu = rs.getTimestamp("locked_until"), ll = rs.getTimestamp("last_login");
+        java.time.LocalDateTime until = nonLocked ? null : lu != null ? lu.toLocalDateTime() : ll != null ? ll.toLocalDateTime().plusMinutes(15) : null;
+        boolean locked = until != null && until.isAfter(java.time.LocalDateTime.now());
+        m.put("loginLocked", locked);
+        m.put("loginLockedUntil", locked ? until.toString() : null);
+        m.put("loginLockedSeconds", locked ? java.time.Duration.between(java.time.LocalDateTime.now(), until).getSeconds() : 0);
+        m.put("failedLoginAttempts", rs.getInt("failed_login_attempts"));
         return m;
     }
     private static String ts(Timestamp t) { return t == null ? null : t.toLocalDateTime().toString(); }
 
-    private static final String COLS = "u.id, u.username, u.full_name, u.email, u.phone_number, u.profile_picture, u.email_verified, u.phone_verified, u.two_factor_enabled, u.last_login, u.created_at";
+    private static final String COLS = "u.id, u.username, u.full_name, u.email, u.phone_number, u.profile_picture, u.email_verified, u.phone_verified, u.two_factor_enabled, u.last_login, u.created_at, u.account_non_locked, u.locked_until, u.failed_login_attempts";
 
     @GetMapping
     public Map<String, Object> list(@RequestParam(required = false) String q, @RequestParam(required = false) String status,
@@ -127,6 +136,17 @@ public class InternalAdminUserController {
             return org.springframework.http.ResponseEntity.status(404).body(Map.of("error", "No email address on file"));
         emailService.sendSecurityAlertEmail(String.valueOf(rows.get(0).get("email")), String.valueOf(rows.get(0).get("username")), title, message, Map.of());
         return org.springframework.http.ResponseEntity.ok(Map.of("queued", true));
+    }
+
+    /** Lifts a wrong-password lock and resets the failed-attempt counter. */
+    @PostMapping("/{id}/unlock-login")
+    public org.springframework.http.ResponseEntity<Map<String, Object>> unlockLogin(@PathVariable Long id) {
+        List<Map<String, Object>> rows = jdbc.queryForList("select account_non_locked, failed_login_attempts from users where id = ?", id);
+        if (rows.isEmpty()) return org.springframework.http.ResponseEntity.notFound().build();
+        Object nl = rows.get(0).get("account_non_locked");
+        boolean wasLocked = !(Boolean.TRUE.equals(nl) || (nl instanceof Number n && n.intValue() == 1));
+        jdbc.update("update users set account_non_locked = true, failed_login_attempts = 0, locked_until = null where id = ?", id);
+        return org.springframework.http.ResponseEntity.ok(Map.of("unlocked", true, "wasLocked", wasLocked));
     }
 
     @PostMapping("/{id}/revoke-sessions")

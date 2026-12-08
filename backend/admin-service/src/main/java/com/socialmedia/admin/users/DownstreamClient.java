@@ -53,6 +53,15 @@ public class DownstreamClient {
         } catch (Exception e) { throw down("auth-service"); }
     }
 
+    /** Lifts a wrong-password login lock. @return true if the account was locked. */
+    public boolean unlockLogin(Long id) {
+        try {
+            Map<String, Object> r = auth.post().uri("/internal/admin/users/{id}/unlock-login", id).retrieve().body(MAP);
+            return r != null && Boolean.TRUE.equals(r.get("wasLocked"));
+        } catch (HttpClientErrorException.NotFound e) { throw new ApiException(HttpStatus.NOT_FOUND, "User not found"); }
+        catch (Exception e) { throw down("auth-service"); }
+    }
+
     // ---- content (social-service). kind is "posts" or "comments".
     public Map<String, Object> contentList(String kind, Map<String, ?> params) {
         try {

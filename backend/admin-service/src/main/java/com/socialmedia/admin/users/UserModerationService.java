@@ -211,6 +211,14 @@ public class UserModerationService {
         return targets.stream().map(ModerationAction::getId).toList();
     }
 
+    public boolean unlockLogin(Long userId, String reason) {
+        requireUser(userId);
+        boolean wasLocked = downstream.unlockLogin(userId);
+        audit.record(new Entry("USER_LOGIN_UNLOCKED", "USER", String.valueOf(userId), null, null, "wasLocked=" + wasLocked,
+                reason == null || reason.isBlank() ? "Unlocked after failed login attempts" : reason));
+        return wasLocked;
+    }
+
     public int revokeSessions(Long userId, String reason) {
         requireUser(userId);
         int n = downstream.revokeSessions(userId);

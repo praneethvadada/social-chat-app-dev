@@ -43,6 +43,25 @@ class CallNotificationPlatform {
             }
             break;
 
+          case 'showIncomingCall':
+            // User tapped the incoming-call notification: show the ringing screen if the call is not already handled.
+            final callerId = int.tryParse(call.arguments['callerId']?.toString() ?? '') ?? 0;
+            final channelName = call.arguments['channelName']?.toString() ?? '';
+            final callerName = call.arguments['callerName']?.toString() ?? '';
+            final isVideo = call.arguments['isVideo'] as bool? ?? false;
+            final calls = CallStateManager();
+            if (callerId > 0 && channelName.isNotEmpty && calls.currentState == CallState.idle) {
+              calls.setIncomingCall({
+                'fromUserId': callerId,
+                'toUserId': await ApiService.getUserId(),
+                'channelName': channelName,
+                'isVideo': isVideo,
+                'callerName': callerName,
+                'fromNotification': true,
+              });
+            }
+            break;
+
           default:
             print('[CallNotificationPlatform] ⚠️ Unknown method: ${call.method}');
             return null;

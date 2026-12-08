@@ -13,7 +13,7 @@ import { useAppSelector } from '@/store'
 import { RESTRICTION_TYPES, type ActionResult, type UserDetail } from '@/types/users'
 import { FormModal, type Field } from './FormModal'
 
-type Dialog = 'warn' | 'suspend' | 'restrict' | 'ban' | 'restore' | 'revoke' | null
+type Dialog = 'warn' | 'suspend' | 'restrict' | 'ban' | 'restore' | 'revoke' | 'unlock' | null
 const REASON: Field = { name: 'reason', label: 'Reason (recorded in the audit log)', kind: 'textarea', required: true, min: 3 }
 const NOTIFY: Field = { name: 'notificationMessage', label: 'Message shown to the user', kind: 'textarea' }
 const NOTES: Field = { name: 'internalNotes', label: 'Internal notes', kind: 'textarea' }
@@ -55,6 +55,16 @@ export default function UserDetailPage() {
         <span className="text-sm text-muted">{u.fullName ?? ''} · ID {u.id}</span>
       </div>
 
+      {u.loginLocked && (
+        <Card className="flex flex-wrap items-center justify-between gap-3 border-warning/50 p-4">
+          <div className="text-sm">
+            <b className="text-warning">Login locked</b> after {u.failedLoginAttempts ?? 5} wrong passwords.{' '}
+            <span className="text-muted">Unlocks by itself in {mins(u.loginLockedSeconds)}{u.loginLockedUntil ? ` (${when(u.loginLockedUntil)})` : ''}.</span>
+          </div>
+          {canEnforce && <button className="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground" onClick={() => setDialog('unlock')}>Unlock now</button>}
+        </Card>
+      )}
+
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4 lg:col-span-2">
           <Card className="p-4">
@@ -62,6 +72,7 @@ export default function UserDetailPage() {
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-3">
               <Dt k="Email" v={`${u.email ?? '—'}${u.emailVerified ? ' ✓' : ''}`} /><Dt k="Phone" v={`${u.phoneNumber ?? '—'}${u.phoneVerified ? ' ✓' : ''}`} /><Dt k="2FA" v={u.twoFactorEnabled ? 'Enabled' : 'Off'} />
               <Dt k="Registered" v={when(u.createdAt)} /><Dt k="Last login" v={when(u.lastLogin)} /><Dt k="Last active" v={when(u.lastActive)} />
+              <Dt k="Login lock" v={u.loginLocked ? `Locked · ${mins(u.loginLockedSeconds)} left` : 'Not locked'} /><Dt k="Wrong passwords in a row" v={String(u.failedLoginAttempts ?? 0)} />
               <Dt k="Followers" v={String(u.followers ?? '—')} /><Dt k="Following" v={String(u.following ?? '—')} /><Dt k="Posts" v={String(u.posts ?? '—')} />
               <Dt k="Reports received" v={String(u.reportsReceived)} /><Dt k="Reports submitted" v={String(u.reportsSubmitted)} /><Dt k="Warnings / violations" v={`${u.warnings} / ${u.violations}`} />
             </dl>
@@ -117,6 +128,7 @@ export default function UserDetailPage() {
                 <button className={`${btn} border-danger/50 text-danger`} disabled={!canBan} title={canBan ? '' : 'Admins and above only'} onClick={() => setDialog('ban')}>Ban</button>
                 <button className={btn} disabled={!inEffect} onClick={() => setDialog('restore')}>Restore</button>
                 <button className={btn} onClick={() => setDialog('revoke')}>Sign out devices</button>
+                <button className={btn} disabled={!u.loginLocked && !u.failedLoginAttempts} title="Lift the lock from too many wrong passwords" onClick={() => setDialog('unlock')}>Unlock login</button>
               </div>
               <p className="mt-3 rounded-md bg-surface-muted p-2 text-xs text-muted">Suspensions and bans block login and cut live sessions. Restrictions are enforced by the backend services, not just this screen.</p>
             </Card>
@@ -150,10 +162,15 @@ export default function UserDetailPage() {
       {dialog === 'restore' && <FormModal title="Restore account" confirmLabel="Restore" onClose={() => setDialog(null)}
         description="Reverses every suspension, ban and restriction currently in effect. Lifting a ban requires an Admin."
         fields={[REASON]} onSubmit={(v) => run(() => userService.restore(id, { reason: str(v.reason) }), 'Account restored')} />}
+      {dialog === 'unlock' && <FormModal title="Unlock login" confirmLabel="Unlock" onClose={() => setDialog(null)}
+        description="Lifts the lock from too many wrong passwords and resets the counter, so the user can sign in again right away."
+        fields={[{ name: 'reason', label: 'Reason (optional, recorded in the audit log)', kind: 'textarea' }]}
+        onSubmit={(v) => run(async () => { await userService.unlockLogin(id, str(v.reason) || undefined); return undefined }, 'Login unlocked')} />}
       {dialog === 'revoke' && <FormModal title="Sign out all devices" confirmLabel="Revoke sessions" onClose={() => setDialog(null)} fields={[REASON]}
         onSubmit={(v) => run(async () => { const r = await userService.revokeSessions(id, str(v.reason)); toast.success(`${r.sessionsRevoked} session(s) ended`); refetch(); return undefined }, 'Sessions revoked').catch((e) => { throw e })} />}
     </div>
   )
 }
 
+const mins = (s?: number) => { const n = Math.max(0, s ?? 0); return n < 60 ? `${n} sec` : `${Math.ceil(n / 60)} min` }
 const Dt = ({ k, v }: { k: string; v: string }) => (<div><dt className="text-muted">{k}</dt><dd className="break-words">{v}</dd></div>)

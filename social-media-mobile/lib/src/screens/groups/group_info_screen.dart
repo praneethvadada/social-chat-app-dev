@@ -12,6 +12,7 @@ import '../../services/api_service.dart';
 import '../../services/group_api.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 /// G2: group info - profile, members grouped by role, and role/member actions
 /// gated by the viewer's own role. The backend enforces every rule again; this
@@ -841,7 +842,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
               leading: CircleAvatar(
                 backgroundColor: primary,
                 backgroundImage: m.profilePictureUrl != null
-                    ? NetworkImage(m.profilePictureUrl!)
+                    ? netImage(m.profilePictureUrl!, w: kImageSmall)
                     : null,
                 child: m.profilePictureUrl == null
                     ? Text(m.displayName.substring(0, 1).toUpperCase(),

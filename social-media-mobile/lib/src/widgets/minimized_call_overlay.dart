@@ -9,6 +9,7 @@ import '../state/call_state_manager.dart';
 import '../navigation/root_navigator_key.dart';
 import '../screens/call_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../utils/net_image.dart';
 
 /// Timer widget for minimized audio call overlay
 class _MinimizedCallTimer extends StatefulWidget {
@@ -341,8 +342,7 @@ class _DraggableVideoPreviewState extends State<DraggableVideoPreview> {
                     ),
                     child: ClipOval(
                       child: cachedProfile?.profilePictureUrl != null
-                          ? Image.network(
-                              cachedProfile!.profilePictureUrl!,
+                          ? Image(image: netImage(cachedProfile!.profilePictureUrl!, w: kImageSmall),
                               fit: BoxFit.cover,
                               errorBuilder: (_, __, ___) => _buildInitialAvatar(userName),
                             )

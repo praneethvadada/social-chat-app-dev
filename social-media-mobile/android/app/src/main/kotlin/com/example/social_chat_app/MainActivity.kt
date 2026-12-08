@@ -36,6 +36,16 @@ class MainActivity : FlutterActivity() {
         }
 
         @JvmStatic
+        fun invokeShowIncomingCall(callerId: String, callerName: String, channelName: String, isVideo: Boolean) {
+            methodChannel?.invokeMethod("showIncomingCall", mapOf(
+                "callerId" to callerId,
+                "callerName" to callerName,
+                "channelName" to channelName,
+                "isVideo" to isVideo
+            ))
+        }
+
+        @JvmStatic
         fun invokeDeclineCall(callerId: String, channelName: String) {
             println("[MainActivity] 📵 invokeDeclineCall: callerId=$callerId, channel=$channelName")
             methodChannel?.invokeMethod("declineCall", mapOf(
@@ -137,6 +147,24 @@ class MainActivity : FlutterActivity() {
                 )
             }
             clearCallIntentExtras(intent)
+        } else if (intent.getBooleanExtra("callIncoming", false)) {
+            // Notification body / full-screen tap: open the ringing screen (accept/decline happen there).
+            val callerId = intent.getStringExtra("callerId") ?: "0"
+            val channelName = intent.getStringExtra("channelName") ?: ""
+            val callerName = intent.getStringExtra("callerName") ?: ""
+            val isVideo = intent.getBooleanExtra("isVideo", false)
+            if (isFlutterReady && methodChannel != null) {
+                invokeShowIncomingCall(callerId, callerName, channelName, isVideo)
+            } else {
+                pendingCallAction = mapOf(
+                    "action" to "showIncomingCall",
+                    "callerId" to callerId,
+                    "callerName" to callerName,
+                    "channelName" to channelName,
+                    "isVideo" to isVideo.toString()
+                )
+            }
+            clearCallIntentExtras(intent)
         }
     }
 
@@ -147,6 +175,7 @@ class MainActivity : FlutterActivity() {
         intent.removeExtra("callerId")
         intent.removeExtra("channelName")
         intent.removeExtra("isVideo")
+        intent.removeExtra("callerName")
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -170,6 +199,8 @@ class MainActivity : FlutterActivity() {
                                     invokeAcceptCall(action["callerId"]!!, action["channelName"]!!, isVideo)
                                 } else if (action["action"] == "declineCall") {
                                     invokeDeclineCall(action["callerId"]!!, action["channelName"]!!)
+                                } else if (action["action"] == "showIncomingCall") {
+                                    invokeShowIncomingCall(action["callerId"]!!, action["callerName"] ?: "", action["channelName"]!!, action["isVideo"]?.toBoolean() ?: false)
                                 }
                                 pendingCallAction = null
                             }
@@ -224,6 +255,8 @@ class MainActivity : FlutterActivity() {
                 invokeAcceptCall(action["callerId"]!!, action["channelName"]!!, isVideo)
             } else if (action["action"] == "declineCall") {
                 invokeDeclineCall(action["callerId"]!!, action["channelName"]!!)
+            } else if (action["action"] == "showIncomingCall") {
+                invokeShowIncomingCall(action["callerId"]!!, action["callerName"] ?: "", action["channelName"]!!, action["isVideo"]?.toBoolean() ?: false)
             }
             pendingCallAction = null
         }

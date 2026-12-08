@@ -7,6 +7,29 @@ import '../database/local_chat_repository.dart';  // ✅ NEW: For SQLite updates
 /// Global reactive state store for chat messages, presence, and typing indicators.
 /// WebSocketService updates this store; UI consumes via ChangeNotifier/Provider.
 class ChatStore extends ChangeNotifier {
+
+  // ── Change signals ────────────────────────────────────────────────────
+  // Screens used to redraw on every store change, including "typing…" and
+  // online/offline for anyone. Now: online/typing changes fire [presence]
+  // only, and message changes bump a per-conversation revision so a chat
+  // screen redraws only when its own conversation changed.
+  final ChangeNotifier presence = _Pulse();
+  final Map<int, int> _revByUser = {};
+  int _globalRev = 0;
+
+  /// Changes whenever this conversation's messages/unread change (or something that affects all chats).
+  (int, int) revisionFor(int otherUserId) => (_globalRev, _revByUser[otherUserId] ?? 0);
+
+  void _changed([int? otherUserId]) {
+    if (otherUserId == null) {
+      _globalRev++;
+    } else {
+      _revByUser[otherUserId] = (_revByUser[otherUserId] ?? 0) + 1;
+    }
+    notifyListeners();
+  }
+
+  void _presenceChanged() => (presence as _Pulse).pulse();
   // Map from otherUserId to their conversation messages
   final Map<int, List<Message>> _messagesByUser = {};
   
@@ -42,7 +65,7 @@ class ChatStore extends ChangeNotifier {
     activeChatUserId = otherUserId;
     _activeSinceByUser[otherUserId] = DateTime.now().toUtc();
     print('[ChatStore] 📖 setActiveChat: activeChatUserId=$otherUserId');
-    notifyListeners();
+    _changed();
   }
 
   /// Clear the active chat marker for the current UI.
@@ -51,7 +74,7 @@ class ChatStore extends ChangeNotifier {
       print('[ChatStore] 📖 clearActiveChat: was=$activeChatUserId, now=null');
       _activeSinceByUser.remove(activeChatUserId);
       activeChatUserId = null;
-      notifyListeners();
+      _changed();
     }
   }
 
@@ -100,14 +123,7 @@ class ChatStore extends ChangeNotifier {
 
   /// Get messages for a specific user conversation
   List<Message> messagesForUser(int otherUserId) {
-    final msgs = _messagesByUser[otherUserId] ?? [];
-    if (msgs.isNotEmpty) {
-      print('[CHATSTORE] ✅ messagesForUser($otherUserId): returning ${msgs.length} messages');
-      print('[CHATSTORE]    ├─ First: id=${msgs.first.id}, clientId=${msgs.first.clientMessageId}');
-      print('[CHATSTORE]    ├─ Last: id=${msgs.last.id}, clientId=${msgs.last.clientMessageId}');
-      print('[CHATSTORE]    └─ createdAt range: ${msgs.first.createdAt} → ${msgs.last.createdAt}');
-    }
-    return msgs;
+    return _messagesByUser[otherUserId] ?? [];
   }
 
   /// Get all conversations (map of otherUserId → messages)
@@ -238,7 +254,7 @@ class ChatStore extends ChangeNotifier {
       isNewInsert: existingIndex < 0,
     );
 
-    notifyListeners();
+    _changed(otherUserId);
     final senderLabel = (msg.senderId == currentUserId) ? 'SENDER' : 'RECEIVER';
     print('[$senderLabel] [ChatStore] 📢 notifyListeners() called (UI will rebuild)');
     // Debug: report unread count for this conversation for current user
@@ -282,10 +298,35 @@ class ChatStore extends ChangeNotifier {
     }
     if (changed) {
       buf.sort((a, b) => a.createdAt.compareTo(b.createdAt));
-      notifyListeners();
+      _changed(otherUserId);
     }
   }
   
+  /// Merge the server's newest page for a chat and drop stored messages in that same time range
+  /// that the server no longer has (deleted since they were saved). Messages still being sent
+  /// (no server id) are kept. [isWholeHistory]: the page was not full, so it is everything.
+  void applyLatestServerPage(int otherUserId, List<Message> serverMsgs, {required bool isWholeHistory}) {
+    final buf = _messagesByUser[otherUserId];
+    if (buf != null && buf.isNotEmpty) {
+      final ids = serverMsgs.map((m) => m.id).toSet();
+      DateTime? oldest, newest;
+      for (final m in serverMsgs) {
+        if (oldest == null || m.createdAt.isBefore(oldest)) oldest = m.createdAt;
+        if (newest == null || m.createdAt.isAfter(newest)) newest = m.createdAt;
+      }
+      final before = buf.length;
+      // Only inside the page's time range: anything newer may have arrived live after the request.
+      buf.removeWhere((m) =>
+          m.id != 0 &&
+          !ids.contains(m.id) &&
+          newest != null &&
+          !m.createdAt.isAfter(newest) &&
+          (isWholeHistory || !m.createdAt.isBefore(oldest!)));
+      if (buf.length != before && serverMsgs.isEmpty) _changed(otherUserId);
+    }
+    addInitialMessages(otherUserId, serverMsgs);
+  }
+
   /// Remove a message (for reverting failed optimistic sends)
   void removeMessage(int otherUserId, String clientMessageId) {
     final messages = _messagesByUser[otherUserId];
@@ -296,7 +337,7 @@ class ChatStore extends ChangeNotifier {
     
     if (messages.length != initialLength) {
       print('[CHATSTORE] Removed failed message: clientId=$clientMessageId');
-      notifyListeners();
+      _changed(otherUserId);
     }
   }
 
@@ -346,13 +387,44 @@ class ChatStore extends ChangeNotifier {
   }
 
   /// Update message status by clientMessageId (for fallback confirmation)
+  /// True once the server has stored this message (it has a server id or a sent/delivered/read status).
+  bool isServerConfirmed(int otherUserId, String clientMessageId) {
+    for (final list in [_messagesByUser[otherUserId] ?? const <Message>[], ..._messagesByUser.values]) {
+      for (final m in list) {
+        if (m.clientMessageId == clientMessageId) {
+          return m.id != 0 || m.status == MessageStatus.sent || m.status == MessageStatus.delivered || m.status == MessageStatus.read;
+        }
+      }
+    }
+    return false;
+  }
+
   void updateMessageStatus(int otherUserId, String clientMessageId, MessageStatus newStatus) {
-    final messages = _messagesByUser[otherUserId];
+    // Acks can arrive without a recipient id; then look the message up in every conversation.
+    var messages = _messagesByUser[otherUserId];
+    if (messages == null || !messages.any((m) => m.clientMessageId == clientMessageId)) {
+      messages = null;
+      for (final list in _messagesByUser.values) {
+        if (list.any((m) => m.clientMessageId == clientMessageId)) {
+          messages = list;
+          break;
+        }
+      }
+    }
     if (messages == null) return;
     
     for (int i = 0; i < messages.length; i++) {
       if (messages[i].clientMessageId == clientMessageId) {
         final oldStatus = messages[i].status;
+        // A message the server already stored must never be shown as failed (a late or lost ack).
+        if (newStatus == MessageStatus.failed &&
+            (messages[i].id != 0 || oldStatus == MessageStatus.delivered || oldStatus == MessageStatus.read)) {
+          return;
+        }
+        // Do not downgrade read/delivered back to sent.
+        if (newStatus == MessageStatus.sent && (oldStatus == MessageStatus.read || oldStatus == MessageStatus.delivered)) {
+          return;
+        }
         messages[i] = messages[i].copyWith(status: newStatus);
         print('[CHATSTORE] ✅ Updated message status: $oldStatus → $newStatus');
         print('[CHATSTORE]    └─ clientId: $clientMessageId');
@@ -361,7 +433,7 @@ class ChatStore extends ChangeNotifier {
         // listens to the same underlying message-ack/read-receipt streams
         // (see message_queue_service.dart's _updateMessageStatus).
 
-        notifyListeners();
+        _changed();
         return;
       }
     }
@@ -471,7 +543,7 @@ class ChatStore extends ChangeNotifier {
         print('[CHATSTORE] 🔻 Unread -$markedCount for user=$otherUserId → $updated');
       }
 
-      notifyListeners();
+      _changed(otherUserId);
     }
   }
 
@@ -528,7 +600,7 @@ class ChatStore extends ChangeNotifier {
     if (changed) {
       _messagesByUser[otherUserId] = newList..sort((a, b) => a.createdAt.compareTo(b.createdAt));
       print('[CHATSTORE] 📖📖 Read receipt applied: $markedCount messages now show double ticks');
-      notifyListeners();
+      _changed(otherUserId);
     } else {
       print('[CHATSTORE] ⚠️ No messages were updated by read receipt - checking why:');
       for (final id in messageIds) {
@@ -578,7 +650,7 @@ class ChatStore extends ChangeNotifier {
 
     if (changed) {
       print('[CHATSTORE] 🌱 Seeded ${countsByUserId.length} unread counts (total=$totalUnreadCount)');
-      notifyListeners();
+      _changed();
     }
   }
 
@@ -592,7 +664,7 @@ class ChatStore extends ChangeNotifier {
 
     // Notify so the Chats tab badge reflects counts seeded from the backend
     // (e.g. on app start) and not just counts derived from live messages.
-    notifyListeners();
+    _changed(otherUserId);
   }
 
   /// Apply the unread-count delta for a newly arrived message.
@@ -684,7 +756,7 @@ class ChatStore extends ChangeNotifier {
         print('[CHATSTORE] ⚫ userId=$userId changed to OFFLINE');
       }
       print('[CHATSTORE]    └─ Calling notifyListeners()...');
-      notifyListeners();
+      _presenceChanged();
       print('[CHATSTORE]    └─ notifyListeners() COMPLETE');
     } else {
       print('[CHATSTORE]    └─ Status unchanged, NOT calling notifyListeners()');
@@ -704,7 +776,7 @@ class ChatStore extends ChangeNotifier {
         _typingStatus[otherUserId] = true;
         print('[CHATSTORE] ✅ Typing status SET to TRUE for user=$otherUserId');
         print('[CHATSTORE]    └─ After: _typingStatus=$_typingStatus');
-        notifyListeners();
+        _presenceChanged();
         print('[CHATSTORE] 📢 notifyListeners() called');
       }
       
@@ -714,14 +786,14 @@ class ChatStore extends ChangeNotifier {
           _typingStatus.remove(otherUserId);
           print('[CHATSTORE] ⏱️ Typing indicator auto-cleared for user=$otherUserId (3s timeout)');
           print('[CHATSTORE]    └─ After clear: _typingStatus=$_typingStatus');
-          notifyListeners();
+          _presenceChanged();
         }
       });
     } else {
       if (_typingStatus.remove(otherUserId) != null) {
         print('[CHATSTORE] ✅ Typing status CLEARED for user=$otherUserId');
         print('[CHATSTORE]    └─ After: _typingStatus=$_typingStatus');
-        notifyListeners();
+        _presenceChanged();
         print('[CHATSTORE] 📢 notifyListeners() called');
       }
     }
@@ -735,7 +807,7 @@ class ChatStore extends ChangeNotifier {
     // ✅ SIMPLE: Calculate and cache unread count immediately
     recalculateUnreadCount(otherUserId);
     
-    notifyListeners();
+    _changed(otherUserId);
   }
 
   /// Ensure a conversation exists for a user (called when new conversation notification arrives)
@@ -744,7 +816,7 @@ class ChatStore extends ChangeNotifier {
     if (!_messagesByUser.containsKey(otherUserId)) {
       _messagesByUser[otherUserId] = [];
       print('[CHATSTORE] ensureConversation created empty conversation with $otherUserId');
-      notifyListeners();
+      _changed(otherUserId);
     }
   }
 
@@ -762,7 +834,7 @@ class ChatStore extends ChangeNotifier {
       timer.cancel();
     }
     _typingTimers.clear();
-    notifyListeners();
+    _changed(); _presenceChanged();
   }
   
   @override
@@ -772,6 +844,11 @@ class ChatStore extends ChangeNotifier {
       timer.cancel();
     }
     _typingTimers.clear();
+    presence.dispose();
     super.dispose();
   }
+}
+
+class _Pulse extends ChangeNotifier {
+  void pulse() => notifyListeners();
 }

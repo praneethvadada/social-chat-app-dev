@@ -7,6 +7,7 @@ import '../../state/app_state_manager.dart';
 import 'blocked_users_screen.dart';
 import '../forgot_password/forgot_password_otp_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/net_image.dart';
 
 class PrivacySettingsScreen extends ConsumerStatefulWidget {
   /// True when shown as the detail pane of the desktop Settings
@@ -571,7 +572,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
                         return ListTile(
                           leading: CircleAvatar(
                             backgroundImage: profilePictureUrl != null
-                                ? NetworkImage(profilePictureUrl)
+                                ? netImage(profilePictureUrl, w: kImageSmall)
                                 : null,
                             child: profilePictureUrl == null
                                 ? Text(fullName[0])
@@ -617,7 +618,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
                             return ListTile(
                               leading: CircleAvatar(
                                 backgroundImage: profilePictureUrl != null
-                                    ? NetworkImage(profilePictureUrl)
+                                    ? netImage(profilePictureUrl, w: kImageSmall)
                                     : null,
                                 child: profilePictureUrl == null
                                     ? Text(fullName[0])

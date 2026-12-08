@@ -14,6 +14,11 @@ import '../screens/chats/chat_screen.dart';
 import '../screens/post_detail/post_detail_screen.dart';
 import '../screens/profile/user_profile_screen.dart';
 import '../navigation/root_navigator_key.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
+import '../state/app_state_manager.dart';
+import '../screens/groups/group_chat_screen.dart';
+import '../screens/calls/calls_screen.dart';
+import 'group_api.dart';
 
 /// Handle background messages - MUST be top-level function with @pragma
 /// This is called by native Firebase code
@@ -55,6 +60,10 @@ class FirebaseMessagingService {
 
   // ✅ NEW: Track active chat ID to suppress notifications when user is in the chat
   static int? _currentActiveChatId;
+
+  // Group the user is looking at right now (no push shown for it).
+  static int? _currentActiveGroupId;
+  static void setActiveGroupId(int? groupId) => _currentActiveGroupId = groupId;
 
   static void setContextActiveChatId(int? chatId) {
     _currentActiveChatId = chatId;
@@ -185,14 +194,20 @@ class FirebaseMessagingService {
 
       // Setup message handlers
       _setupMessageHandlers();
+
+      // App was started by tapping a notification while it was closed: open that screen once signed in.
+      _handleLaunchNotification();
       
       // Set background message handler - MUST be called before any background messages
       print('[FCM] 🔧 Setting background message handler...');
       FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
       print('[FCM] ✅ Background message handler registered');
 
-      // Get FCM token and send to backend
-      await _getFCMTokenAndSync();
+      // Get FCM token and send to backend. Not awaited: it is two network round trips
+      // (Google, then our server) and the first screen must not wait for it.
+      _getFCMTokenAndSync().catchError((Object e) {
+        print('[FCM] token sync failed: $e');
+      });
 
       _isInitialized = true;
       print('[FCM] ✅ Firebase Messaging Service initialized successfully');
@@ -405,91 +420,153 @@ class FirebaseMessagingService {
 
   /// Handle notification tap
   static void _handleNotificationTap(NotificationResponse response) {
-    print('[FCM] 👆 Notification tapped');
-    print('[FCM] 👆 Payload: ${response.payload}');
-    print('[FCM] 👆 ID: ${response.id}');
-    print('[FCM] 👆 Action ID: ${response.actionId}');
-
-    // Parse payload
+    print('[FCM] 👆 Notification tapped, payload: ${response.payload}');
     final payloadString = response.payload;
-    if (payloadString != null) {
-      try {
-        final payload = jsonDecode(payloadString) as Map<String, dynamic>;
-        
-        // Handle Call Notification Taps (Native Overlay usually handles this, but just in case)
-        if (payload['type'] == 'incoming_call' || payload['type'] == 'CALL_INVITE') {
-             CallStateManager().setIncomingCall(payload);
-             return;
-        }
-        
-        // Handle Navigation for other types
-        _navigateBasedOnPayload(payload);
-        
-      } catch (e) {
-        print('[FCM] ❌ Error parsing payload: $e');
-      }
+    if (payloadString == null || payloadString.isEmpty) return;
+    try {
+      _navigateBasedOnPayload(Map<String, dynamic>.from(jsonDecode(payloadString) as Map));
+    } catch (e) {
+      print('[FCM] ❌ Error parsing payload: $e');
     }
   }
 
-  /// Handle message when app is opened from notification
-  /// Handle message when app is opened from notification
+  /// Handle message when app is opened from a system-drawn notification
   static void _handleMessageOpenedApp(RemoteMessage message) {
     print('[FCM] 🔗 Handling message opened app: ${message.data}');
     _navigateBasedOnPayload(message.data);
   }
 
-  /// Shared navigation logic for notification taps (foreground & background)
+  /// Cold start: the app process was started by a notification tap.
+  static Future<void> _handleLaunchNotification() async {
+    if (kIsWeb) return;
+    try {
+      final initial = await _firebaseMessaging.getInitialMessage();
+      if (initial != null && initial.data.isNotEmpty) {
+        print('[FCM] 🚀 Launched from FCM notification: ${initial.data}');
+        _navigateBasedOnPayload(initial.data);
+        return;
+      }
+      final details = await _localNotifications.getNotificationAppLaunchDetails();
+      final payload = details?.notificationResponse?.payload;
+      if (details?.didNotificationLaunchApp == true && payload != null && payload.isNotEmpty) {
+        print('[FCM] 🚀 Launched from local notification: $payload');
+        _navigateBasedOnPayload(Map<String, dynamic>.from(jsonDecode(payload) as Map));
+      }
+    } catch (e) {
+      print('[FCM] ⚠️ Launch notification check failed: $e');
+    }
+  }
+
+  static int _navToken = 0;
+
+  /// Waits until the app is on screen and signed in (cold start shows the splash first), then
+  /// returns a context to navigate with. Null if that never happens (e.g. signed out) or a newer tap came in.
+  static Future<BuildContext?> _readyContext(int token) async {
+    for (var i = 0; i < 200; i++) { // up to ~60 s
+      if (token != _navToken) return null;
+      final ctx = rootNavigatorKey.currentContext;
+      if (ctx != null) {
+        try {
+          final auth = ProviderScope.containerOf(ctx, listen: false).read(appStateProvider).authState;
+          if (auth == AuthState.authenticated && await ApiService.hasSession()) {
+            if (i > 0) await Future.delayed(const Duration(milliseconds: 400)); // let the home screen settle
+            return token == _navToken ? rootNavigatorKey.currentContext : null;
+          }
+        } catch (_) {}
+      }
+      await Future.delayed(const Duration(milliseconds: 300));
+    }
+    return null;
+  }
+
+  static int _int(dynamic v) => int.tryParse(v?.toString() ?? '') ?? 0;
+
+  /// Opens the screen a notification is about: the 1:1 chat, the group, the call, the post or the profile.
   static Future<void> _navigateBasedOnPayload(Map<String, dynamic> data) async {
-    final context = rootNavigatorKey.currentContext;
-    if (context == null) {
-      print('[FCM] ❌ No context available for navigation');
+    final token = ++_navToken;
+    final type = (data['type'] ?? '').toString();
+    final upper = type.toUpperCase();
+    print('[FCM] 🧭 Notification tap type=$type');
+
+    final context = await _readyContext(token);
+    if (context == null || !context.mounted) {
+      print('[FCM] ⚠️ Not navigating (not signed in or superseded)');
       return;
     }
+    final nav = Navigator.of(context);
 
     try {
-      final type = data['type']?.toString();
-      final senderIdStr = data['senderId']?.toString() ?? data['userId']?.toString();
-      final postIdStr = data['postId']?.toString();
-      
-      print('[FCM] 🧭 Processing navigation for type: $type');
+      // Incoming 1:1 call: bring up the ringing screen if the call is still in progress.
+      if ((upper == 'CALL_INVITE' || upper == 'INCOMING_CALL') && data['isGroupCall']?.toString() != 'true') {
+        final callerId = _int(data['callerId'] ?? data['fromUserId'] ?? data['actorId']);
+        final myId = await ApiService.getUserId();
+        final calls = CallStateManager();
+        if (calls.currentState == CallState.idle && callerId > 0) {
+          calls.setIncomingCall({
+            'fromUserId': callerId,
+            'toUserId': myId,
+            'channelName': data['channelName'] ?? data['channelId'],
+            'isVideo': data['isVideo'] == true || data['isVideo']?.toString() == 'true',
+            'callerName': data['callerName'] ?? data['actorUsername'],
+            'fromNotification': true,
+          });
+        }
+        return;
+      }
 
-      if (type == 'chat' || type == 'MESSAGE' || type == 'new_message') {
-        final senderId = int.tryParse(senderIdStr ?? '0') ?? 0;
-        if (senderId > 0) {
-          print('[FCM] 🧭 Navigating to chat with user $senderId');
-          // Fetch basic profile to build conversation
-          final profile = await ApiService.getUserProfile(senderId);
-          
-          final conversation = Conversation(
-            userId: senderId,
-            username: profile['username'] ?? 'Unknown',
-            fullName: profile['fullName'] ?? profile['username'] ?? 'Unknown',
-            profilePictureUrl: profile['profilePictureUrl'],
-            unreadCount: 0,
-            isOnline: false, 
-          );
-          
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => ChatDetailScreen(conversation: conversation))
-          );
-        }
-      } else if (type == 'like' || type == 'comment' || type == 'mention' || type == 'reply' || 
-                 type == 'LIKE' || type == 'COMMENT' || type == 'REPLY') {
-        final postId = int.tryParse(postIdStr ?? '0') ?? 0;
+      // Group messages, group call invites and missed group calls: open that group.
+      final groupId = _int(data['conversationId'] ?? data['groupId']);
+      if ((type == 'new_group_message' || upper == 'GROUP_MESSAGE' || (upper == 'CALL_INVITE' && groupId > 0)
+              || upper == 'MISSED_GROUP_CALL') && groupId > 0) {
+        if (_currentActiveGroupId == groupId) return;
+        final groups = await GroupApi.fetchMyGroups();
+        final matches = groups.where((g) => g.id == groupId);
+        if (matches.isEmpty || !context.mounted) return;
+        nav.push(MaterialPageRoute(builder: (_) => GroupChatScreen(group: matches.first)));
+        return;
+      }
+
+      // Missed 1:1 call: the call history.
+      if (upper == 'MISSED_CALL' || upper == 'CALL_MISSED') {
+        nav.push(MaterialPageRoute(builder: (_) => const CallsScreen()));
+        return;
+      }
+
+      if (type == 'chat' || upper == 'MESSAGE' || type == 'new_message') {
+        final senderId = _int(data['senderId'] ?? data['userId']);
+        if (senderId <= 0 || _currentActiveChatId == senderId) return;
+        Map<String, dynamic> profile = {};
+        try {
+          profile = await ApiService.getUserProfile(senderId);
+        } catch (_) {}
+        final name = (profile['username'] ?? data['senderName'] ?? 'User').toString();
+        final conversation = Conversation(
+          userId: senderId,
+          username: name,
+          fullName: (profile['fullName'] ?? name).toString(),
+          profilePictureUrl: profile['profilePictureUrl'],
+          unreadCount: 0,
+          isOnline: false,
+        );
+        if (!context.mounted) return;
+        nav.push(MaterialPageRoute(builder: (_) => ChatDetailScreen(conversation: conversation)));
+        return;
+      }
+
+      if (const {'LIKE', 'COMMENT', 'MENTION', 'REPLY'}.contains(upper)) {
+        final postId = _int(data['postId']);
         if (postId > 0) {
-          print('[FCM] 🧭 Navigating to post $postId');
           final post = await ApiService.getPost(postId);
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => PostDetailScreen(post: post))
-          );
+          if (!context.mounted) return;
+          nav.push(MaterialPageRoute(builder: (_) => PostDetailScreen(post: post)));
         }
-      } else if (type == 'follow' || type == 'follow_request' || type == 'FOLLOW') {
-        final userId = int.tryParse(senderIdStr ?? '0') ?? 0;
+        return;
+      }
+
+      if (upper == 'FOLLOW' || upper == 'FOLLOW_REQUEST') {
+        final userId = _int(data['senderId'] ?? data['userId'] ?? data['followerId'] ?? data['requesterId']);
         if (userId > 0) {
-          print('[FCM] 🧭 Navigating to profile $userId');
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => UserProfileScreen(userId: userId))
-          );
+          nav.push(MaterialPageRoute(builder: (_) => UserProfileScreen(userId: userId)));
         }
       }
     } catch (e) {
@@ -610,7 +687,16 @@ class FirebaseMessagingService {
       String displayTitle = title;
       String displayBody = body;
       
-      if (data['type'] == 'MESSAGE' || data['type'] == 'new_message') {
+      if (data['type'] == 'new_group_message') {
+        if (_currentActiveGroupId != null && _int(data['conversationId']) == _currentActiveGroupId) {
+          print('[FCM] 🔕 SUPPRESSED: user is viewing this group');
+          return;
+        }
+        channelId = 'chat_channel';
+        channelName = 'Chat Messages';
+        displayTitle = data['groupName']?.toString() ?? title;
+        displayBody = data['messagePreview']?.toString() ?? body;
+      } else if (data['type'] == 'MESSAGE' || data['type'] == 'new_message') {
         channelId = 'chat_channel';
         channelName = 'Chat Messages';
         

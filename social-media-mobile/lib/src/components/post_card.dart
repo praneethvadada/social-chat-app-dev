@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../utils/share_post.dart';
 // removed unused video_player import
+import '../utils/media_type.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:video_thumbnail/video_thumbnail.dart';
 import 'dart:io';
 import 'dart:typed_data';
@@ -25,6 +26,7 @@ import 'squircle_avatar.dart';
 import 'natural_image.dart';
 import 'post_media_carousel.dart';
 import 'report_sheet.dart';
+import '../utils/net_image.dart';
 
 /// Reference-style "kind" label — Poll/Event take priority (they're an
 /// explicit backend type), otherwise Photo/Video/Note is derived from what
@@ -33,7 +35,7 @@ String _postKind(Post post) {
   if (post.postType == PostType.POLL) return 'Poll';
   if (post.postType == PostType.EVENT) return 'Event';
   if (post.imageUrls.isNotEmpty) {
-    final url = post.imageUrls.first.toLowerCase();
+    final url = mediaPath(post.imageUrls.first);
     final isVideo = url.endsWith('.mp4') || url.endsWith('.webm') || url.endsWith('.mov');
     return isVideo ? 'Video' : 'Photo';
   }
@@ -318,7 +320,7 @@ class _MediaDisplay extends StatefulWidget {
 
 class _MediaDisplayState extends State<_MediaDisplay> {
   bool get _isVideo {
-    final lowerUrl = widget.url.toLowerCase();
+    final lowerUrl = mediaPath(widget.url);
     return lowerUrl.endsWith('.mp4') ||
         lowerUrl.endsWith('.webm') ||
         lowerUrl.endsWith('.mov');
@@ -363,7 +365,8 @@ class _MediaDisplayState extends State<_MediaDisplay> {
     // ordinary photos never hit it, it only guards against a pathological
     // panoramic image blowing out the feed's layout.
     return NaturalImage(
-      provider: NetworkImage(widget.url),
+      provider: netImage(widget.url, w: kImageLarge),
+      preview: previewImage(widget.url),
       maxHeight: 500,
       borderRadius: BorderRadius.circular(16),
     );
@@ -486,10 +489,10 @@ class _PostHeaderState extends ConsumerState<_PostHeader> {
                 ),
                 image: hasPic
                     ? DecorationImage(
-                        image: NetworkImage(
+                        image: netImage(
                           post.profilePicUrl!.startsWith('http')
                               ? post.profilePicUrl!
-                              : '${ApiConfig.serverUrl}/api/social${post.profilePicUrl}',
+                              : '${ApiConfig.serverUrl}/api/social${post.profilePicUrl}', w: kImageSmall
                         ),
                         fit: BoxFit.cover,
                       )
@@ -607,8 +610,7 @@ class _PostHeaderState extends ConsumerState<_PostHeader> {
                 return;
               }
               if (value == 'share') {
-                final text = post.content + (post.imageUrls.isNotEmpty ? '\n${post.imageUrls.first}' : '');
-                await SharePlus.instance.share(ShareParams(text: text));
+                await sharePost(post);
               }
             },
             itemBuilder: (context) {

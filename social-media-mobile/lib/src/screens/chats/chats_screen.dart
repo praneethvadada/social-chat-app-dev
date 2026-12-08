@@ -5,6 +5,7 @@ import '../../services/api_service.dart';
 import '../../services/chat_websocket_service.dart';
 import 'package:provider/provider.dart';
 import '../../state/chat_store.dart';
+import '../../components/chat_store_select.dart';
 import 'chat_screen.dart';
 import 'new_chat_screen.dart';
 import '../../models/group.dart';
@@ -121,6 +122,25 @@ class _ChatsScreenState extends State<ChatsScreen>
     _loadGroups();
   }
 
+  /// Shows the chat and group lists saved on this device right away, while the network refresh runs.
+  Future<void> _showSavedChatList() async {
+    final results = await Future.wait([ApiService.getCachedConversations(), GroupApi.cachedGroups()]);
+    final convs = results[0] as List<Conversation>?;
+    final groups = results[1] as List<GroupSummary>?;
+    if (!mounted) return;
+    setState(() {
+      if (convs != null && _conversations.isEmpty) {
+        _conversations = convs;
+        _filteredConversations = convs;
+        _lastKnownConversationUserIds = convs.map((c) => c.userId).toSet();
+        for (final conv in convs) {
+          _lastMessageContentByUser[conv.userId] = conv.lastMessage;
+        }
+      }
+      if (groups != null && _groups.isEmpty) _groups = groups;
+    });
+  }
+
   Future<void> _loadGroups() async {
     try {
       final groups = await GroupApi.fetchMyGroups();
@@ -135,6 +155,7 @@ class _ChatsScreenState extends State<ChatsScreen>
     super.initState();
     _webSocketService = ChatWebSocketService();
     WidgetsBinding.instance.addObserver(this); // for resume-time refresh
+    _showSavedChatList(); // instant: last saved chats and groups, refreshed below
     _conversationsFuture = _loadConversations();
     _loadGroups();
     _initProfile();
@@ -423,7 +444,9 @@ class _ChatsScreenState extends State<ChatsScreen>
           print('[ChatsScreen] ⚠️ Failed seeding unread cache from API: $e');
         }
 
-        // ✅ NEW: Save conversations to SQLite for offline access
+        // ✅ NEW: Save conversations to SQLite for offline access (in the background:
+        // the list must not wait for these writes).
+        () async {
         try {
           for (final conv in conversations) {
             final repo = LocalChatRepository();
@@ -443,6 +466,7 @@ class _ChatsScreenState extends State<ChatsScreen>
         } catch (e) {
           print('[ChatsScreen] ⚠️ Failed to save conversations to SQLite: $e (non-blocking)');
         }
+        }();
         
         // 🔴 FIX: Only call setState if widget is still mounted
         if (mounted) {
@@ -753,16 +777,17 @@ class _ChatsScreenState extends State<ChatsScreen>
               ),
             ),
             Expanded(
-              child: Consumer<ChatStore>(
-                builder: (context, chatStore, _) {
+              child: Builder(
+                builder: (context) {
                   return FutureBuilder<List<Conversation>>(
                     future: _conversationsFuture,
                     builder: (context, snapshot) {
-                      if (snapshot.connectionState == ConnectionState.waiting) {
+                      final hasSaved = _conversations.isNotEmpty || _groups.isNotEmpty;
+                      if (snapshot.connectionState == ConnectionState.waiting && !hasSaved) {
                         return const Center(child: CircularProgressIndicator());
                       }
 
-                      if (snapshot.hasError) {
+                      if (snapshot.hasError && !hasSaved) {
                         return Center(
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.center,
@@ -837,7 +862,15 @@ class _ChatsScreenState extends State<ChatsScreen>
                           // "Active now" — squircle avatars for conversations
                           // ChatStore currently reports online, matching the
                           // reference's Active Now row exactly.
-                          Builder(builder: (context) {
+                          ChatStoreSelect<String>(
+                              messages: false,
+                              presence: true,
+                              select: (s) => _filteredConversations
+                                  .where((c) => s.isUserOnline(c.userId))
+                                  .take(8)
+                                  .map((c) => c.userId)
+                                  .join(','),
+                              builder: (context, chatStore, _) {
                             final activeNow = _filteredConversations
                                 .where((c) => chatStore.isUserOnline(c.userId))
                                 .take(8)
@@ -906,7 +939,10 @@ class _ChatsScreenState extends State<ChatsScreen>
                             ),
                           ..._filteredConversations.map((conv) {
                             // Use ChatStore for live values (unread, online, last message)
-                            return Consumer<ChatStore>(builder: (context, chatStore, child) {
+                            return ChatStoreSelect<((int, int), bool)>(
+                                presence: true,
+                                select: (s) => (s.revisionFor(conv.userId), s.isUserOnline(conv.userId)),
+                                builder: (context, chatStore, child) {
                               final otherId = conv.userId;
                               final unread = chatStore.unreadCountForConversation(otherId);
                               final online = chatStore.isUserOnline(otherId);
@@ -914,7 +950,14 @@ class _ChatsScreenState extends State<ChatsScreen>
                               // every store notification, and printing in a hot
                               // itemBuilder measurably stalls list rendering.
                               final msgs = chatStore.messagesForUser(otherId);
-                              final lastMsg = msgs.isNotEmpty ? msgs.last : null;
+                              // Use the phone's copy of the last message only if it is at least as new as
+                              // the chat list's (the phone's copy can be stale after time offline).
+                              final storeLast = msgs.isNotEmpty ? msgs.last : null;
+                              final lastMsg = (storeLast != null &&
+                                      (conv.lastMessageTime == null ||
+                                          !storeLast.createdAt.isBefore(conv.lastMessageTime!)))
+                                  ? storeLast
+                                  : null;
                               final lastPreview = lastMsg?.content ?? conv.lastMessagePreview;
                               final timeAgo = lastMsg != null ? lastMsg.timeAgo : conv.timeAgo;
 
@@ -1207,7 +1250,7 @@ class ConversationListItem extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          lastMessagePreview.isNotEmpty ? lastMessagePreview : conversation.lastMessagePreview,
+                          _previewText(lastMessagePreview.isNotEmpty ? lastMessagePreview : conversation.lastMessagePreview),
                           style: theme.textTheme.bodySmall,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -1242,3 +1285,6 @@ class ConversationListItem extends StatelessWidget {
 
     }
 
+/// A shared post is stored as `FORWARDED_POST:<id>|<caption>`; the list shows a friendly line.
+String _previewText(String text) =>
+    text.startsWith('FORWARDED_POST:') ? 'Shared a post' : text;

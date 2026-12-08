@@ -5,6 +5,7 @@ import '../utils/moderation_notice.dart';
 import '../services/api_service.dart';
 import '../utils/time_utils.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../utils/net_image.dart';
 
 /// A single row inside the Activity list's grouped panel — matches the
 /// reference's "Your circle" rows: avatar, actor + action text, timestamp,
@@ -138,7 +139,7 @@ class _NotificationCardState extends State<NotificationCard> {
               CircleAvatar(
                 radius: 22,
                 backgroundColor: theme.colorScheme.primary,
-                backgroundImage: resolvedPic != null ? NetworkImage(resolvedPic) : null,
+                backgroundImage: resolvedPic != null ? netImage(resolvedPic, w: kImageSmall) : null,
                 child: item.type == NotificationType.moderation
                     ? const Icon(Icons.shield_outlined, color: Colors.white)
                     : resolvedPic == null

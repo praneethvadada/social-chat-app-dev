@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/colors.dart';
+import '../utils/net_image.dart';
 
 /// Squircle avatar (asymmetric rounded corners) with an optional online
 /// dot — the reference's avatar shape, used throughout chats/groups.
@@ -38,7 +39,7 @@ class SquircleAvatar extends StatelessWidget {
               bottomLeft: Radius.circular(size * 0.13),
             ),
             image: hasImage
-                ? DecorationImage(image: NetworkImage(imageUrl!), fit: BoxFit.cover)
+                ? DecorationImage(image: ResizeImage(netImage(imageUrl!, w: (size * MediaQuery.devicePixelRatioOf(context)).round()), width: (size * MediaQuery.devicePixelRatioOf(context)).round(), policy: ResizeImagePolicy.fit), fit: BoxFit.cover)
                 : null,
           ),
           alignment: Alignment.center,

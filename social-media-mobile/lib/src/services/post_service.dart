@@ -7,13 +7,51 @@ import 'api_service.dart';
 class PostNotifier extends StateNotifier<AsyncValue<List<Post>>> {
   PostNotifier() : super(const AsyncValue.data([]));
 
+  static const int _pageSize = 20;
+  int _page = 0;
+  bool _hasMore = true;
+  bool _loadingMore = false;
+  bool get hasMore => _hasMore;
+
+  bool get _hasPosts => state.valueOrNull?.isNotEmpty == true;
+
+  /// Shows the feed saved on this device instantly (no spinner), then replaces it with the fresh one.
+  /// A spinner only appears when there is nothing saved yet (first launch, new phone).
   Future<void> loadPosts() async {
-    state = const AsyncValue.loading();
+    if (!_hasPosts) {
+      final saved = await ApiService.getCachedFeed();
+      if (saved != null && saved.isNotEmpty && !_hasPosts) {
+        state = AsyncValue.data(saved);
+      } else if (!_hasPosts) {
+        state = const AsyncValue.loading();
+      }
+    }
     try {
-      final posts = await ApiService.getPosts();
+      final posts = await ApiService.getPosts(page: 0, size: _pageSize);
+      _page = 0;
+      _hasMore = posts.length >= _pageSize;
       state = AsyncValue.data(posts);
     } catch (e) {
-      state = AsyncValue.error(e, StackTrace.current);
+      // Keep showing what we have when offline; only an empty feed shows the error.
+      if (!_hasPosts) state = AsyncValue.error(e, StackTrace.current);
+    }
+  }
+
+  /// Next page of the feed, appended (called before the user reaches the end).
+  Future<void> loadMore() async {
+    if (_loadingMore || !_hasMore || !_hasPosts) return;
+    _loadingMore = true;
+    try {
+      final more = await ApiService.getPosts(page: _page + 1, size: _pageSize);
+      _page++;
+      _hasMore = more.length >= _pageSize;
+      final current = state.valueOrNull ?? const <Post>[];
+      final have = current.map((p) => p.id).toSet();
+      state = AsyncValue.data([...current, ...more.where((p) => !have.contains(p.id))]);
+    } catch (_) {
+      // Try again on the next scroll.
+    } finally {
+      _loadingMore = false;
     }
   }
 
@@ -136,15 +174,7 @@ class PostNotifier extends StateNotifier<AsyncValue<List<Post>>> {
     state = const AsyncValue.data([]);
   }
 
-  Future<void> refreshPosts() async {
-    state = const AsyncValue.loading();
-    try {
-      final posts = await ApiService.getPosts();
-      state = AsyncValue.data(posts);
-    } catch (e) {
-      state = AsyncValue.error(e, StackTrace.current);
-    }
-  }
+  Future<void> refreshPosts() => loadPosts();
 
   /// Update a post's like state without refetching all posts
   void updatePostLikeState({
