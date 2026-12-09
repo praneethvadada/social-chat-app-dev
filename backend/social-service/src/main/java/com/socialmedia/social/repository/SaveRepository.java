@@ -14,6 +14,8 @@ public interface SaveRepository extends JpaRepository<Save, Long> {
     Optional<Save> findByUserIdAndPostId(Long userId, Long postId);
     
     boolean existsByUserIdAndPostId(Long userId, Long postId);
+
+    java.util.List<Save> findByUserIdAndPostIdIn(Long userId, java.util.Collection<Long> postIds);
     
     Page<Save> findByUserIdOrderByCreatedAtDesc(Long userId, Pageable pageable);
     

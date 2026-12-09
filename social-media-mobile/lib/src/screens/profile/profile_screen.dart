@@ -127,45 +127,70 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
     }
   }
 
+  // Last profile + posts shown, so coming back to this tab is instant and the
+  // refresh happens quietly behind it. Keyed by user id (cleared on account switch).
+  static int? _cacheUserId;
+  static Map<String, dynamic>? _cachedProfile;
+  static List<Post>? _cachedPosts;
+
+  void _applyProfile(Map<String, dynamic> profile) {
+    _fullName = profile['fullName'] ?? '';
+    _username = profile['username'] ?? '';
+    _bio = profile['bio'] ?? '';
+    _profilePicUrl = profile['profilePictureUrl'];
+    _coverPhotoUrl = profile['coverPhotoUrl'];
+    _postsCount = profile['postsCount'] ?? 0;
+    _followersCount = profile['followersCount'] ?? 0;
+    _followingCount = profile['followingCount'] ?? 0;
+    _userId = profile['userId'] ?? 0;
+    _location = (profile['location'] as String?)?.trim();
+    _website = (profile['website'] as String?)?.trim();
+  }
+
   Future<void> _loadProfile() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+    final myId = await ApiService.getUserId();
+    if (!mounted) return;
+
+    // Show the cached copy straight away (same account only).
+    final hasData = _userId > 0;
+    if (!hasData && myId != null && _cacheUserId == myId && _cachedProfile != null) {
+      setState(() {
+        _applyProfile(_cachedProfile!);
+        _userPosts = _cachedPosts ?? _userPosts;
+        _isLoading = false;
+        _errorMessage = null;
+      });
+    } else if (!hasData) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
+
+    // Posts don't depend on the profile response — fetch both at once.
+    if (myId != null && myId > 0) _loadUserPosts(myId);
 
     try {
-      print('\n========== PROFILESCREEN _loadProfile ==========');
-      // Fetch profile from backend
       final profile = await ApiService.getMyProfile();
-      print('\n[PROFILE RECEIVED IN UI]');
-      print('fullName: ${profile['fullName']}');
-      print('username: ${profile['username']}');
-
+      final pid = profile['userId'] as int?;
+      if (_cacheUserId != pid) _cachedPosts = null; // different account
+      _cacheUserId = pid;
+      _cachedProfile = profile;
       if (mounted) {
         setState(() {
-          _fullName = profile['fullName'] ?? '';
-          _username = profile['username'] ?? '';
-          _bio = profile['bio'] ?? '';
-          _profilePicUrl = profile['profilePictureUrl'];
-          _coverPhotoUrl = profile['coverPhotoUrl'];
-          _postsCount = profile['postsCount'] ?? 0;
-          _followersCount = profile['followersCount'] ?? 0;
-          _followingCount = profile['followingCount'] ?? 0;
-          _userId = profile['userId'] ?? 0;
-          _location = (profile['location'] as String?)?.trim();
-          _website = (profile['website'] as String?)?.trim();
+          _applyProfile(profile);
           _isLoading = false;
+          _errorMessage = null;
         });
-        // Fetch user posts after profile loads
-        if (_userId > 0) {
-          _loadUserPosts();
-        }
-        _loadMyGroups();
+        if (myId == null && _userId > 0) _loadUserPosts(_userId);
+        // Groups only appear in the desktop details column.
+        if (context.isDesktopClass) _loadMyGroups();
       }
     } catch (e) {
-      print('\n[ERROR IN _loadProfile]');
-      print('Error: $e');
-      if (mounted) {
+      print('[ProfileScreen] _loadProfile error: $e');
+      // Keep what's on screen if we already have it; only show the error
+      // page when there's nothing to show.
+      if (mounted && _userId == 0) {
         setState(() {
           _errorMessage = FriendlyError.messageOf(e);
           _isLoading = false;
@@ -174,9 +199,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> with AutomaticKee
     }
   }
 
-  Future<void> _loadUserPosts() async {
+  Future<void> _loadUserPosts([int? userId]) async {
+    final id = userId ?? _userId;
+    if (id <= 0) return;
     try {
-      final posts = await ApiService.getUserPosts(_userId);
+      final posts = await ApiService.getUserPosts(id);
+      if (_cacheUserId != id) _cachedProfile = null; // different account
+      _cacheUserId = id;
+      _cachedPosts = posts;
       if (mounted) {
         setState(() {
           _userPosts = posts;

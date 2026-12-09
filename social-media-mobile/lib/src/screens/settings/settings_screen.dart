@@ -132,10 +132,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         child: Text('Settings', style: TextStyle(color: primary, fontSize: 22, fontWeight: FontWeight.w800)),
                       ),
                     ),
-                    IconButton(
-                      icon: Icon(Icons.settings, color: primary),
-                      onPressed: () {},
-                    ),
+                    // Same width as the back button so the title stays centred.
+                    const SizedBox(width: 48),
                   ],
                 ),
               ),

@@ -27,6 +27,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -300,7 +301,7 @@ public class PostService {
             .collect(Collectors.toList());
         
         return new PageImpl<>(
-            visiblePosts.stream().map(p -> mapToResponse(p, currentUserId)).collect(Collectors.toList()),
+            mapAll(visiblePosts, currentUserId),
             pageable,
             visiblePosts.size()
         );
@@ -311,7 +312,7 @@ public class PostService {
         Page<Post> posts = postRepository.findPublicPosts(pageable);
 
         return new PageImpl<>(
-            posts.getContent().stream().map(p -> mapToResponse(p, userId)).collect(Collectors.toList()),
+            mapAll(posts.getContent(), userId),
             pageable,
             posts.getTotalElements()
         );
@@ -384,7 +385,7 @@ public class PostService {
         System.out.println("[FEED DEBUG] After filtering: " + visiblePosts.size() + " posts remain out of " + posts.getContent().size());
         
         return new PageImpl<>(
-            visiblePosts.stream().map(p -> mapToResponse(p, userId)).collect(Collectors.toList()),
+            mapAll(visiblePosts, userId),
             pageable,
             posts.getTotalElements()
         );
@@ -429,13 +430,47 @@ public class PostService {
             .filter(p -> p.getContent() != null && exact.matcher(p.getContent()).find())
             .collect(Collectors.toList());
         return new PageImpl<>(
-            matched.stream().map(p -> mapToResponse(p, userId)).collect(Collectors.toList()),
+            mapAll(matched, userId),
             pageable,
             matched.size()
         );
     }
 
+    /**
+     * Per-request lookups shared across a page of posts, so a list of N posts
+     * costs a few batched queries instead of several queries per post.
+     */
+    private static final class MapCtx {
+        final Map<Long, Optional<UserProfile>> profiles = new HashMap<>();
+        Set<Long> likedIds;
+        Set<Long> savedIds;
+        List<Long> followingIds;
+    }
+
+    private List<PostResponse> mapAll(List<Post> posts, Long userId) {
+        if (posts.isEmpty()) return new ArrayList<>();
+        MapCtx ctx = new MapCtx();
+        List<Long> postIds = posts.stream().map(Post::getId).collect(Collectors.toList());
+        List<Long> authorIds = posts.stream().map(Post::getUserId).distinct().collect(Collectors.toList());
+        for (Long id : authorIds) ctx.profiles.put(id, Optional.empty());
+        for (UserProfile up : userProfileRepository.findByUserIdIn(authorIds)) {
+            ctx.profiles.put(up.getUserId(), Optional.of(up));
+        }
+        if (userId != null) {
+            ctx.likedIds = likeRepository.findByUserIdAndTargetTypeAndTargetIdIn(
+                    userId, com.socialmedia.social.entity.Like.LikeTargetType.POST, postIds)
+                .stream().map(com.socialmedia.social.entity.Like::getTargetId).collect(Collectors.toSet());
+            ctx.savedIds = saveRepository.findByUserIdAndPostIdIn(userId, postIds)
+                .stream().map(com.socialmedia.social.entity.Save::getPostId).collect(Collectors.toSet());
+        }
+        return posts.stream().map(p -> mapToResponse(p, userId, ctx)).collect(Collectors.toList());
+    }
+
     private PostResponse mapToResponse(Post post, Long userId) {
+        return mapToResponse(post, userId, null);
+    }
+
+    private PostResponse mapToResponse(Post post, Long userId, MapCtx ctx) {
         PostResponse response = new PostResponse();
         response.setId(post.getId());
         response.setUserId(post.getUserId());
@@ -463,7 +498,10 @@ public class PostService {
         response.setCreatedAt(post.getCreatedAt());
         response.setUpdatedAt(post.getUpdatedAt());
 
-        userProfileRepository.findByUserId(post.getUserId()).ifPresent(profile -> {
+        Optional<UserProfile> author = ctx != null
+            ? ctx.profiles.computeIfAbsent(post.getUserId(), userProfileRepository::findByUserId)
+            : userProfileRepository.findByUserId(post.getUserId());
+        author.ifPresent(profile -> {
             String name = profile.getFullName() != null && !profile.getFullName().isBlank()
                     ? profile.getFullName()
                     : profile.getUsername();
@@ -471,16 +509,11 @@ public class PostService {
             
             // Construct full S3 URL for profile picture
             String profilePictureUrl = profile.getProfilePictureUrl();
-            System.out.println("[PROFILE PIC DEBUG] Original URL from DB: " + profilePictureUrl);
-            System.out.println("[PROFILE PIC DEBUG] Bucket: " + bucketName + ", Region: " + region);
             if (profilePictureUrl != null && !profilePictureUrl.isEmpty()) {
                 // Only construct URL if it's not already a full URL
                 if (!profilePictureUrl.startsWith("http://") && !profilePictureUrl.startsWith("https://")) {
                     profilePictureUrl = String.format("https://%s.s3.%s.amazonaws.com/%s", 
                         bucketName, region, profilePictureUrl);
-                    System.out.println("[PROFILE PIC DEBUG] Constructed URL: " + profilePictureUrl);
-                } else {
-                    System.out.println("[PROFILE PIC DEBUG] URL already complete: " + profilePictureUrl);
                 }
             }
             response.setAuthorProfilePictureUrl(profilePictureUrl);
@@ -491,11 +524,13 @@ public class PostService {
         }
 
         if (userId != null) {
-            response.setIsLikedByCurrentUser(
-                likeRepository.existsByUserIdAndTargetTypeAndTargetId(
+            response.setIsLikedByCurrentUser(ctx != null && ctx.likedIds != null
+                ? ctx.likedIds.contains(post.getId())
+                : likeRepository.existsByUserIdAndTargetTypeAndTargetId(
                     userId, com.socialmedia.social.entity.Like.LikeTargetType.POST, post.getId()));
-            response.setIsSavedByCurrentUser(
-                saveRepository.existsByUserIdAndPostId(userId, post.getId()));
+            response.setIsSavedByCurrentUser(ctx != null && ctx.savedIds != null
+                ? ctx.savedIds.contains(post.getId())
+                : saveRepository.existsByUserIdAndPostId(userId, post.getId()));
         }
 
         // --- Add sampleLikers logic ---
@@ -505,7 +540,13 @@ public class PostService {
         List<Long> sampleIds = new ArrayList<>();
         if (userId != null && !likerIds.isEmpty()) {
             // Try to prioritize followings
-            List<Long> followingIds = followerService.getFollowingIds(userId);
+            List<Long> followingIds;
+            if (ctx != null) {
+                if (ctx.followingIds == null) ctx.followingIds = followerService.getFollowingIds(userId);
+                followingIds = ctx.followingIds;
+            } else {
+                followingIds = followerService.getFollowingIds(userId);
+            }
             // Add followings who liked first
             for (Long id : likerIds) {
                 if (followingIds.contains(id) && !sampleIds.contains(id)) {

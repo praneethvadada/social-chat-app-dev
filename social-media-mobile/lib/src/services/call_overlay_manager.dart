@@ -63,6 +63,12 @@ class CallOverlayManager {
       false; // Flag to prevent original push's .then() from firing during replacement
   bool _popScheduled = false; // Prevent duplicate pop scheduling
 
+  static bool _isCallScreenState(CallState? s) =>
+      s == CallState.connecting ||
+      s == CallState.inCall ||
+      s == CallState.reconnecting ||
+      s == CallState.failed;
+
   void _onCallStateChanged() {
     final callState = CallStateManager().currentState;
     final payload = CallStateManager().activeCallPayload;
@@ -124,6 +130,18 @@ class CallOverlayManager {
     if (isMinimized) {
       print('[CallOverlayManager] 📱 Minimized - no screen');
       _currentScreenState = callState; // Track state even when minimized
+      return;
+    }
+
+    // RULE 2b: connecting / inCall / reconnecting / failed are all drawn by the
+    // same CallScreen, which rebuilds itself on state changes. Replacing the
+    // route here would close the old CallScreen, and that close handler resets
+    // the call — which made the "failed" message vanish instantly and would end
+    // a call on a short network drop (inCall → reconnecting).
+    if (_isCallScreenVisible &&
+        _isCallScreenState(_currentScreenState) &&
+        _isCallScreenState(callState)) {
+      _currentScreenState = callState;
       return;
     }
 

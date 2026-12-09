@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../services/call_notification_platform.dart';
 import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:agora_rtc_engine/agora_rtc_engine.dart';
@@ -7,6 +8,8 @@ import '../services/agora_service.dart';
 import '../services/call_api.dart';
 import '../services/api_service.dart';
 import '../services/firebase_messaging_service.dart';
+import '../services/call_signaling_service.dart';
+import '../utils/call_permissions.dart';
 
 /// Global call state enum. `connecting` is reserved for future use by
 /// CallOverlayManager's routing (falls into the same screen as `inCall`);
@@ -28,6 +31,9 @@ enum CallState {
 /// "they were busy" from "permission denied" etc. without multiplying
 /// CallState itself.
 enum CallEndReason { normal, declined, busy, missed, canceled, failed }
+
+/// Why a call ended up in [CallState.failed] — decides what the call screen says.
+enum CallFailReason { permission, connection }
 
 /// How long we wait for the Agora connection to recover before giving up
 /// and ending a reconnecting call.
@@ -59,6 +65,7 @@ class CallStateManager extends ChangeNotifier {
   /// Why the call most recently ended/failed — set right before the state
   /// transitions to `ended`/`failed`.
   CallEndReason? lastEndReason;
+  CallFailReason? failReason;
 
   /// The time when the call started (for stable timer)
   DateTime? callStartTime;
@@ -195,12 +202,15 @@ class CallStateManager extends ChangeNotifier {
     activeCallPayload = null;
     activeCallId = null;
     lastEndReason = null;
+    failReason = null;
     isMinimized = false; // Reset minimization
     callStartTime = null; // Reset call start time
 
     // Cancel all call notifications when resetting to idle
     print('[CallStateManager] 🔔 Dismissing all call notifications');
     await FirebaseMessagingService.cancelAllCallNotifications();
+    // Also end the in-call "Call in Progress" service (it outlives a minimized call screen).
+    CallNotificationPlatform.hideBackgroundCallNotification().catchError((_) {});
     print('[CallStateManager] 🔔 All notifications dismissed in reset()');
     
     // Ensure Agora is cleaned up when resetting.
@@ -241,9 +251,7 @@ class CallStateManager extends ChangeNotifier {
         print('[CallStateManager] 🎥 Checking permission: $p');
         if (!await p.request().isGranted) {
           print('[CallStateManager] ❌ permission denied: $p');
-          lastEndReason = CallEndReason.failed;
-          currentState = CallState.failed;
-          notifyListeners();
+          _fail(CallFailReason.permission, payload, channel);
           return;
         }
         print('[CallStateManager] ✅ permission granted: $p');
@@ -265,15 +273,19 @@ class CallStateManager extends ChangeNotifier {
       final tokenResp = await CallApi.fetchAgoraToken(channel, uid);
       if (tokenResp == null) {
         print('[CallStateManager] ❌ failed to fetch Agora token');
-        lastEndReason = CallEndReason.failed;
-        currentState = CallState.failed;
-        notifyListeners();
+        _fail(CallFailReason.connection, payload, channel);
         return;
       }
 
       final appId = tokenResp['appId'] as String? ?? '';
       final token = tokenResp['token'] as String? ?? '';
-      print('[CallStateManager] 🎥 Got token: appId=$appId token length=${token.length}');
+      print('[CallStateManager] 🎥 Got token: appId length=${appId.length} token length=${token.length}');
+      if (appId.isEmpty || token.isEmpty) {
+        // The server has no call keys configured — joining would fail with -101.
+        print('[CallStateManager] ❌ server returned an empty call token/appId');
+        _fail(CallFailReason.connection, payload, channel);
+        return;
+      }
 
       print('[CallStateManager] 🎥 Creating AgoraService instance');
       _agoraService = AgoraService(appId);
@@ -364,10 +376,36 @@ class CallStateManager extends ChangeNotifier {
       print('[CallStateManager] ✅ Total Agora init time: ${totalDuration.inMilliseconds}ms');
     } catch (e) {
       print('[CallStateManager] _initAgoraForPayload failed: $e');
-      lastEndReason = CallEndReason.failed;
-      currentState = CallState.failed;
-      notifyListeners();
+      final ch = payload?['channelName'] as String? ?? payload?['channel'] as String? ?? '';
+      _fail(CallFailReason.connection, payload, ch);
     }
+  }
+
+  /// Shows the failure screen (kept until the user taps Close), tells the other
+  /// person why so their side doesn't hang on "Connecting…", and frees Agora.
+  Future<void> _fail(CallFailReason why, Map<String, dynamic>? payload, String channel) async {
+    if (currentState == CallState.idle || currentState == CallState.ended) return;
+    failReason = why;
+    lastEndReason = CallEndReason.failed;
+    currentState = CallState.failed;
+    notifyListeners();
+    try {
+      final me = await ApiService.getUserId() ?? 0;
+      final from = payload?['fromUserId'] as int?;
+      final to = payload?['toUserId'] as int?;
+      final other = from == me ? to : from;
+      if (other != null && other > 0) {
+        CallSignalingService().sendCallEnd(
+          fromUserId: me,
+          toUserId: other,
+          channelName: channel,
+          reason: why == CallFailReason.permission ? kCallReasonNoPermission : kCallReasonFailed,
+        );
+      }
+    } catch (e) {
+      print('[CallStateManager] ⚠️ could not tell the other side: $e');
+    }
+    _cleanupAgora();
   }
 
   Future<void> _cleanupAgora() async {

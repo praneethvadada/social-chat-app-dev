@@ -32,6 +32,7 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final com.socialmedia.social.client.NotificationRelayClient notificationRelayClient;
     private final UserProfileService userProfileService;
+    private final com.socialmedia.social.repository.FollowRequestRepository followRequestRepository;
 
     @Transactional
     public NotificationResponse createNotification(Long userId, String type, Long actorId, Long targetId, String content) {
@@ -56,34 +57,81 @@ public class NotificationService {
     @Transactional(readOnly = true)
     public Page<NotificationResponse> getNotifications(Long userId, Pageable pageable) {
         Page<Notification> page = notificationRepository.findByUserIdOrderByCreatedAtDesc(userId, pageable);
-        List<NotificationResponse> list = page.getContent().stream().map(this::mapToResponse).collect(Collectors.toList());
+        // Look each actor up once for the whole page (not once per notification).
+        List<Long> actorIds = page.getContent().stream()
+            .map(Notification::getActorId).filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Map<Long, UserSearchResult> profiles = new java.util.HashMap<>();
+        if (!actorIds.isEmpty()) {
+            try {
+                for (UserSearchResult p : userProfileService.getUserProfilesByIds(actorIds, userId)) {
+                    profiles.put(p.getUserId(), p);
+                }
+            } catch (Exception ex) {
+                System.out.println("[NotificationService] Failed to enrich actor profiles: " + ex.getMessage());
+            }
+        }
+        java.util.Map<Long, Boolean> requested = new java.util.HashMap<>();
+        List<NotificationResponse> list = page.getContent().stream().map(n -> {
+            NotificationResponse r = mapBasic(n);
+            UserSearchResult p = n.getActorId() == null ? null : profiles.get(n.getActorId());
+            if (p != null) applyActor(r, p);
+            if (n.getActorId() != null && isFollowType(n.getType())
+                    && !Boolean.TRUE.equals(r.getViewerFollowsActor())) {
+                r.setViewerRequestedActor(requested.computeIfAbsent(n.getActorId(),
+                    a -> hasPendingRequest(userId, a)));
+            }
+            return r;
+        }).collect(Collectors.toList());
         return new PageImpl<>(list, pageable, page.getTotalElements());
     }
 
     private NotificationResponse mapToResponse(Notification n) {
-        NotificationResponse r = new NotificationResponse();
-        r.setId(n.getId());
-        r.setType(n.getType());
-        r.setActorId(n.getActorId());
-        // enrich with actor profile info if available
+        NotificationResponse r = mapBasic(n);
         if (n.getActorId() != null) {
             try {
                 var profiles = userProfileService.getUserProfilesByIds(java.util.List.of(n.getActorId()), n.getUserId());
-                if (profiles != null && !profiles.isEmpty()) {
-                    UserSearchResult p = profiles.get(0);
-                    r.setActorUsername(p.getUsername());
-                    r.setActorFullName(p.getFullName());
-                    r.setActorProfilePictureUrl(p.getProfilePictureUrl());
-                }
+                if (profiles != null && !profiles.isEmpty()) applyActor(r, profiles.get(0));
             } catch (Exception ex) {
                 // swallow profile lookup errors and continue with basic response
                 System.out.println("[NotificationService] Failed to enrich actor profile: " + ex.getMessage());
             }
         }
+        return r;
+    }
+
+    private NotificationResponse mapBasic(Notification n) {
+        NotificationResponse r = new NotificationResponse();
+        r.setId(n.getId());
+        r.setType(n.getType());
+        r.setActorId(n.getActorId());
         r.setTargetId(n.getTargetId());
         r.setContent(n.getContent());
         r.setIsRead(n.getIsRead());
         r.setCreatedAt(n.getCreatedAt());
         return r;
+    }
+
+    private void applyActor(NotificationResponse r, UserSearchResult p) {
+        r.setActorUsername(p.getUsername());
+        r.setActorFullName(p.getFullName());
+        r.setActorProfilePictureUrl(p.getProfilePictureUrl());
+        r.setActorIsPrivate(p.getIsPrivate());
+        r.setViewerFollowsActor(Boolean.TRUE.equals(p.getIsFollowing()));
+    }
+
+    private static boolean isFollowType(String type) {
+        if (type == null) return false;
+        String t = type.toLowerCase();
+        return t.equals("follow") || t.startsWith("follow_request");
+    }
+
+    private boolean hasPendingRequest(Long viewerId, Long actorId) {
+        try {
+            return followRequestRepository.findByRequesterIdAndReceiverId(viewerId, actorId)
+                .map(fr -> fr.getStatus() == null || "PENDING".equalsIgnoreCase(fr.getStatus()))
+                .orElse(false);
+        } catch (Exception ex) {
+            return false;
+        }
     }
 }

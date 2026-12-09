@@ -92,8 +92,9 @@ public class CallNotificationService extends Service {
             }
         }
 
-        // Keep service running even if process is killed
-        return START_STICKY;
+        // Don't let Android restart this service by itself after the process is
+        // killed: a restarted call service with no call would be a ghost.
+        return START_NOT_STICKY;
     }
 
     private void startForegroundNotification(String callerName) {
@@ -191,14 +192,14 @@ public class CallNotificationService extends Service {
         // Start foreground service
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                // Use MEDIA_PLAYBACK type as we are playing a ringtone
-                startForeground(NOTIFICATION_ID, builder.build(), 
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                // Incoming VoIP call (ringing): phoneCall type.
+                startForeground(NOTIFICATION_ID, builder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
             } else {
                 startForeground(NOTIFICATION_ID, builder.build());
             }
             System.out.println(TAG + " ✅ Foreground service started with full-screen intent");
-        } catch (ForegroundServiceStartNotAllowedException ex) {
+        } catch (Exception ex) {
             System.out.println(TAG + " ⚠️ Foreground start blocked: " + ex.getMessage());
             // Fall back to posting notification and stop service to avoid crash
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -255,14 +256,33 @@ public class CallNotificationService extends Service {
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_CALL);
 
+        // Run the active call as a foreground service (phoneCall + microphone) so
+        // Android 14+ keeps the microphone on while the app is in the background.
+        // This is called from the call screen, i.e. while the app is in front,
+        // which is when a microphone-type service is allowed to start.
         try {
-            NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (notificationManager != null) {
-                notificationManager.notify(BACKGROUND_NOTIFICATION_ID, bgBuilder.build());
-                System.out.println(TAG + " ✅ Background call notification posted");
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                startForeground(BACKGROUND_NOTIFICATION_ID, bgBuilder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
+                        | ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(BACKGROUND_NOTIFICATION_ID, bgBuilder.build(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL);
+            } else {
+                startForeground(BACKGROUND_NOTIFICATION_ID, bgBuilder.build());
             }
+            System.out.println(TAG + " ✅ In-call foreground service started");
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error posting background notification: " + e.getMessage());
+            // Fall back to a plain notification rather than crash.
+            System.out.println(TAG + " ⚠️ In-call foreground start failed: " + e.getMessage());
+            try {
+                NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                if (notificationManager != null) {
+                    notificationManager.notify(BACKGROUND_NOTIFICATION_ID, bgBuilder.build());
+                }
+            } catch (Exception e2) {
+                System.out.println(TAG + " ❌ Error posting background notification: " + e2.getMessage());
+            }
         }
     }
 
@@ -275,6 +295,8 @@ public class CallNotificationService extends Service {
                 notificationManager.cancel(BACKGROUND_NOTIFICATION_ID);
                 System.out.println(TAG + " ✅ Background notification removed");
             }
+            // The call is over: leave the foreground (frees the microphone type).
+            stopForeground(true);
         } catch (Exception e) {
             System.out.println(TAG + " ❌ Error removing background notification: " + e.getMessage());
         }

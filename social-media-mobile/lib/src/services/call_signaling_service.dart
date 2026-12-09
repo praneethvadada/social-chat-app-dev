@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../utils/call_permissions.dart';
 import '../services/chat_websocket_service.dart';
 import '../services/api_service.dart';
 import '../services/call_api.dart';
@@ -196,9 +197,21 @@ class CallSignalingService {
           print('[CallSignalingService] 📵 myUserId=$myUserId');
           print('[CallSignalingService] 📵 currentState=${cm.currentState}');
           
+          final reason = payload['reason'] as String?;
+          final couldNotConnect = reason == kCallReasonNoPermission || reason == kCallReasonFailed;
           // Only process if we're in a call state (not idle)
           if (cm.currentState == CallState.idle) {
             print('[CallSignalingService] ⚠️ Ignoring $type - already in idle state');
+          } else if (cm.currentState == CallState.failed) {
+            // Our own "couldn't connect" screen is showing; keep it until the
+            // user taps Close instead of letting the other side close it.
+            print('[CallSignalingService] ⚠️ Ignoring $type - own failure screen is showing');
+          } else if (couldNotConnect) {
+            // The other side couldn't take / join the call — not a real decline.
+            print('[CallSignalingService] 📵 Other side could not connect: $reason');
+            await CallNotificationPlatform.stopCallNotification();
+            await cm.reset();
+            showCallNotice(reason);
           } else {
             // Stop the foreground call notification first
             print('[CallSignalingService] 📵 Stopping foreground call notification');
@@ -382,7 +395,8 @@ class CallSignalingService {
       {required int fromUserId,
       required int toUserId,
       required String channelName,
-      String status = 'DECLINED'}) async {
+      String status = 'DECLINED',
+      String? reason}) async {
     print('[CallSignalingService] 📤 sendCallReject CALLED');
     final callId = CallStateManager().activeCallId;
     final payload = {
@@ -390,6 +404,7 @@ class CallSignalingService {
       'toUserId': toUserId,
       'channelName': channelName,
       if (callId != null) 'callId': callId,
+      if (reason != null) 'reason': reason,
     };
 
     // 1. Try WebSocket (Fastest if connected)
@@ -419,7 +434,8 @@ class CallSignalingService {
   void sendCallEnd(
       {required int fromUserId,
       required int toUserId,
-      required String channelName}) {
+      required String channelName,
+      String? reason}) {
     print('[CallSignalingService] 📤 ============ SENDING CALL_END ============');
     print('[CallSignalingService] 📤 fromUserId=$fromUserId');
     print('[CallSignalingService] 📤 toUserId=$toUserId');
@@ -430,6 +446,7 @@ class CallSignalingService {
       'toUserId': toUserId,
       'channelName': channelName,
       if (callId != null) 'callId': callId,
+      if (reason != null) 'reason': reason,
     };
     print('[CallSignalingService] 📤 calling sendCallSignal CALL_END');
     ChatWebSocketService().sendCallSignal('CALL_END', payload);

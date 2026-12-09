@@ -11,6 +11,7 @@ import java.util.Optional;
 public interface LikeRepository extends JpaRepository<Like, Long> {
     Optional<Like> findByUserIdAndTargetTypeAndTargetId(Long userId, LikeTargetType targetType, Long targetId);
     boolean existsByUserIdAndTargetTypeAndTargetId(Long userId, LikeTargetType targetType, Long targetId);
+    java.util.List<Like> findByUserIdAndTargetTypeAndTargetIdIn(Long userId, LikeTargetType targetType, java.util.Collection<Long> targetIds);
     Long countByTargetTypeAndTargetId(LikeTargetType targetType, Long targetId);
     void deleteByTargetTypeAndTargetId(LikeTargetType targetType, Long targetId);
 

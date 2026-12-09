@@ -561,8 +561,12 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
     
     // Hide background call notification when either side leaves (removes on both sides)
     print('[CallScreen] 📵 Hiding background call notification (removed on both sides)');
-    CallNotificationPlatform.hideBackgroundCallNotification().ignore();
-    
+    // A minimized call is still running (and needs its in-call service for the
+    // microphone); CallStateManager.reset() hides it when the call really ends.
+    if (!CallStateManager().isMinimized) {
+      CallNotificationPlatform.hideBackgroundCallNotification().ignore();
+    }
+
     // Agora is managed by CallStateManager; only cancel local refs/subscriptions here.
     _endSub?.cancel();
     try {
@@ -649,6 +653,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
   }
 
   Widget _buildFailedState(ThemeData theme) {
+    final isPermission = CallStateManager().failReason == CallFailReason.permission;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -658,18 +663,24 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
             const Icon(Icons.error_outline, color: AppColors.danger, size: 48),
             const SizedBox(height: 16),
             Text(
-              'Camera and microphone access is needed for calls.',
+              isPermission
+                  ? (widget.isVideo
+                      ? 'Camera and microphone access is needed for video calls.'
+                      : 'Microphone access is needed for calls.')
+                  : "Couldn't connect the call. Please check your internet and try again.",
               textAlign: TextAlign.center,
               style: TextStyle(
                   color: theme.colorScheme.onBackground, fontSize: 16),
             ),
             const SizedBox(height: 20),
-            ElevatedButton.icon(
-              onPressed: () => openAppSettings(),
-              icon: const Icon(Icons.settings),
-              label: const Text('Open Settings'),
-            ),
-            const SizedBox(height: 12),
+            if (isPermission) ...[
+              ElevatedButton.icon(
+                onPressed: () => openAppSettings(),
+                icon: const Icon(Icons.settings),
+                label: const Text('Open Settings'),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextButton(
               onPressed: () => CallStateManager().reset(),
               child: const Text('Close'),

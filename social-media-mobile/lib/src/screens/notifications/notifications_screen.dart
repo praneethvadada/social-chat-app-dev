@@ -126,6 +126,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
       message: message,
       time: time,
       highlighted: !isRead,
+      viewerFollowsActor: m['viewerFollowsActor'] == true,
+      viewerRequestedActor: m['viewerRequestedActor'] == true,
+      actorIsPrivate: m['actorIsPrivate'] as bool?,
     );
   }
 
@@ -319,13 +322,15 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen>
                                                       NotificationType
                                                           .follow_request_accepted) &&
                                               item.actorId != null) {
-                                            Navigator.push(
+                                            await Navigator.push(
                                               context,
                                               MaterialPageRoute(
                                                 builder: (_) =>
                                                     UserProfileScreen(userId: item.actorId!),
                                               ),
                                             );
+                                            // They may have followed/unfollowed on the profile.
+                                            NotificationCard.refreshFollowState(item.actorId!);
                                           } else if ((item.type == NotificationType.like ||
                                                   item.type == NotificationType.mention ||
                                                   item.type == NotificationType.comment ||

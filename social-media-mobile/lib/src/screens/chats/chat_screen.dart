@@ -1,4 +1,5 @@
 import 'dart:io';
+import '../../utils/call_permissions.dart';
 import '../../utils/media_type.dart';
 import 'dart:typed_data';
 import 'dart:async';
@@ -1406,7 +1407,7 @@ extension _MediaWidgets on _ChatDetailScreenState {
     return childWidget;
   }
 
-  void _startCall(int toUserId, bool isVideo) {
+  Future<void> _startCall(int toUserId, bool isVideo) async {
     print('[ChatScreen] 📞 _startCall CLICKED video=$isVideo toUserId=$toUserId myUserId=$_currentUserId');
     if (toUserId <= 0 || _currentUserId <= 0) {
       print('[ChatScreen] ❌ userId or myUserId is invalid');
@@ -1427,6 +1428,10 @@ extension _MediaWidgets on _ChatDetailScreenState {
       );
       return;
     }
+
+    // Don't ring the other person until we can actually use the mic/camera.
+    if (!await ensureCallPermissions(isVideo: isVideo)) return;
+    if (!mounted || cm.currentState != CallState.idle) return;
 
     final payload = {
       'fromUserId': callerId,

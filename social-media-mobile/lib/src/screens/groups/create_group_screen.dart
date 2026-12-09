@@ -109,12 +109,18 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
         title: const Text('New Group'),
         actions: [
           Padding(
-            padding: const EdgeInsets.all(8),
-            child: ElevatedButton(
+            padding: const EdgeInsets.only(right: 12),
+            child: Center(
+              child: ElevatedButton(
               onPressed: _creating ? null : _create,
+              // The app-wide button theme has 16px vertical padding, which
+              // doesn't fit inside a 56px app bar — keep this one compact.
               style: ElevatedButton.styleFrom(
                 backgroundColor: primary,
                 foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                minimumSize: const Size(0, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               ),
               child: _creating
                   ? const SizedBox(
@@ -123,6 +129,7 @@ class _CreateGroupScreenState extends State<CreateGroupScreen> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white))
                   : const Text('Create'),
+              ),
             ),
           ),
         ],

@@ -17,29 +17,79 @@ class NotificationCard extends StatefulWidget {
 
   @override
   State<NotificationCard> createState() => _NotificationCardState();
+
+  /// Follow state changed in this session, per actor ('following' /
+  /// 'requested' / 'none'). Shared so every card for the same person updates
+  /// together and the change survives scrolling and rebuilds.
+  static final ValueNotifier<Map<int, String>> _followOverrides = ValueNotifier({});
+
+  static void _setFollowState(int actorId, String state) {
+    _followOverrides.value = {..._followOverrides.value, actorId: state};
+  }
+
+  /// Re-reads whether the viewer follows [actorId] (e.g. after visiting their
+  /// profile, where they may have followed or unfollowed).
+  static Future<void> refreshFollowState(int actorId) async {
+    try {
+      final following = await ApiService.checkFollowStatus(actorId);
+      if (following) {
+        _setFollowState(actorId, 'following');
+      } else if (_followOverrides.value[actorId] == 'following') {
+        _setFollowState(actorId, 'none');
+      }
+    } catch (_) {}
+  }
 }
 
 class _NotificationCardState extends State<NotificationCard> {
-  bool _following = false;
-  bool _requested = false;
   bool _busy = false;
+
+  String get _state {
+    final id = widget.item.actorId;
+    final override = id == null ? null : NotificationCard._followOverrides.value[id];
+    if (override != null) return override;
+    if (widget.item.viewerFollowsActor) return 'following';
+    if (widget.item.viewerRequestedActor) return 'requested';
+    return 'none';
+  }
+
+  bool get _following => _state == 'following';
+  bool get _requested => _state == 'requested';
+
+  void _onOverrides() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    NotificationCard._followOverrides.addListener(_onOverrides);
+  }
+
+  @override
+  void dispose() {
+    NotificationCard._followOverrides.removeListener(_onOverrides);
+    super.dispose();
+  }
 
   Future<void> _followBack() async {
     final actorId = widget.item.actorId;
     if (actorId == null || _busy) return;
     setState(() => _busy = true);
     try {
-      bool private = false;
-      try {
-        final profile = await ApiService.getUserProfile(actorId);
-        private = profile['isPrivate'] as bool? ?? false;
-      } catch (_) {}
+      bool private = widget.item.actorIsPrivate ?? false;
+      if (widget.item.actorIsPrivate == null) {
+        try {
+          final profile = await ApiService.getUserProfile(actorId);
+          private = profile['isPrivate'] as bool? ?? false;
+        } catch (_) {}
+      }
       if (private) {
         await ApiService.sendFollowRequest(actorId);
-        if (mounted) setState(() => _requested = true);
+        NotificationCard._setFollowState(actorId, 'requested');
       } else {
         await ApiService.followUser(actorId);
-        if (mounted) setState(() => _following = true);
+        NotificationCard._setFollowState(actorId, 'following');
       }
     } catch (_) {
       if (mounted) {

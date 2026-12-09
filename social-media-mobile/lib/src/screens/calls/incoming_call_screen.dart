@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../utils/call_permissions.dart';
 import 'dart:async';
 import '../../services/call_signaling_service.dart';
 import '../../state/call_state_manager.dart';
@@ -385,6 +386,25 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
 
                                 FlutterRingtonePlayer().stop();
                                 
+                                // Check mic/camera BEFORE accepting. If they're refused, don't
+                                // join — decline with a reason so the caller is told why.
+                                if (!await ensureCallPermissions(isVideo: isVideo)) {
+                                  final me = _myUserId != 0 ? _myUserId : (await ApiService.getUserId() ?? 0);
+                                  await CallNotificationPlatform.stopCallNotification();
+                                  CallSignalingService().sendCallReject(
+                                      fromUserId: me,
+                                      toUserId: fromUserId,
+                                      channelName: channel,
+                                      reason: kCallReasonNoPermission);
+                                  _isAccepting = false;
+                                  await CallStateManager().reset();
+                                  return;
+                                }
+                                if (CallStateManager().currentState != CallState.incomingRinging) {
+                                  _isAccepting = false;
+                                  return;
+                                }
+
                                 // 🔔 BUG FIX #2: Remove foreground notification when accepting via UI
                                 print('[IncomingCallScreen] 🔔 Removing foreground notification on accept');
                                 await CallNotificationPlatform.stopCallNotification();

@@ -10,6 +10,10 @@ class NotificationItem {
   final String message;
   final DateTime time;
   final bool highlighted;
+  // Viewer's relationship to the actor, as the server last reported it.
+  final bool viewerFollowsActor;
+  final bool viewerRequestedActor;
+  final bool? actorIsPrivate;
 
   const NotificationItem({
     required this.id,
@@ -21,6 +25,9 @@ class NotificationItem {
     required this.message,
     required this.time,
     this.highlighted = false,
+    this.viewerFollowsActor = false,
+    this.viewerRequestedActor = false,
+    this.actorIsPrivate,
   });
 }
 

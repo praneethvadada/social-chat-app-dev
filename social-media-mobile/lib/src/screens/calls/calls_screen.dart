@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../utils/call_permissions.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../models/call_history.dart';
@@ -387,7 +388,7 @@ class _CallsScreenState extends State<CallsScreen> with AutomaticKeepAliveClient
     await data;
   }
 
-  void _startCall(BuildContext context, int userId, bool video) {
+  Future<void> _startCall(BuildContext context, int userId, bool video) async {
     print('[CallsScreen] 📞 _startCall CLICKED video=$video toUserId=$userId myUserId=$_myUserId');
     if (userId <= 0 || _myUserId == null) {
       print('[CallsScreen] ❌ userId or myUserId is invalid');
@@ -404,6 +405,10 @@ class _CallsScreenState extends State<CallsScreen> with AutomaticKeepAliveClient
       print('[CallsScreen] ❌ NOT IN IDLE STATE, cannot start call');
       return;
     }
+
+    // Don't ring the other person until we can actually use the mic/camera.
+    if (!await ensureCallPermissions(isVideo: video)) return;
+    if (cm.currentState != CallState.idle) return;
 
     final payload = {
       'fromUserId': callerId,
