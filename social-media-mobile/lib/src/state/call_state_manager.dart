@@ -11,10 +11,8 @@ import '../services/firebase_messaging_service.dart';
 import '../services/call_signaling_service.dart';
 import '../utils/call_permissions.dart';
 
-/// Global call state enum. `connecting` is reserved for future use by
-/// CallOverlayManager's routing (falls into the same screen as `inCall`);
-/// this manager doesn't transition through it yet to avoid touching the
-/// heavily-guarded outgoing/incoming -> inCall transitions.
+/// Global call state enum. After accept the call is `connecting` until the
+/// other person's audio actually arrives; only then does it become `inCall`.
 enum CallState {
   idle,
   outgoingCalling,
@@ -38,6 +36,10 @@ enum CallFailReason { permission, connection }
 /// How long we wait for the Agora connection to recover before giving up
 /// and ending a reconnecting call.
 const _reconnectGiveUpDuration = Duration(seconds: 15);
+
+/// How long to wait, after accepting, for both phones to actually be talking
+/// before giving up and showing why.
+const _connectTimeout = Duration(seconds: 30);
 
 /// A ChangeNotifier that holds call state and optional payload.
 ///
@@ -66,6 +68,12 @@ class CallStateManager extends ChangeNotifier {
   /// transitions to `ended`/`failed`.
   CallEndReason? lastEndReason;
   CallFailReason? failReason;
+
+  /// Specific, user-readable reason for the failure (shown on the call screen).
+  String? failMessage;
+  Timer? _connectTimer;
+  StreamSubscription<int>? _remoteJoinSub;
+  StreamSubscription<String>? _fatalErrorSub;
 
   /// The time when the call started (for stable timer)
   DateTime? callStartTime;
@@ -145,13 +153,13 @@ class CallStateManager extends ChangeNotifier {
       print('[CallStateManager] ❌ BLOCKING setInCall - invalid state transition from $currentState');
       return;
     }
-    // Only set callStartTime if not already set (prevents reset on screen rebuild)
-    if (callStartTime == null) {
-      callStartTime = DateTime.now();
-      print('[CallStateManager] ⏱️ callStartTime set to: '
-          '${callStartTime?.toIso8601String()}');
-    }
-    _update(CallState.inCall, payload);
+    // Accepting only *starts* connecting. The call is shown as "in call" (and
+    // the timer starts) once the other person's audio actually arrives —
+    // see _markConnected(). Until then the screen says "Connecting…".
+    failMessage = null;
+    _update(CallState.connecting, payload);
+    _connectTimer?.cancel();
+    _connectTimer = Timer(_connectTimeout, _onConnectTimeout);
     print('[CallStateManager] 🟢 State updated to: $currentState');
     print('[CallStateManager] 🟢 Calling _initAgoraForPayload...');
     _initAgoraForPayload(payload); // async fire-and-forget
@@ -203,6 +211,7 @@ class CallStateManager extends ChangeNotifier {
     activeCallId = null;
     lastEndReason = null;
     failReason = null;
+    failMessage = null;
     isMinimized = false; // Reset minimization
     callStartTime = null; // Reset call start time
 
@@ -224,6 +233,32 @@ class CallStateManager extends ChangeNotifier {
     }
     
     print('[CallStateManager] 🔄 ============ RESET COMPLETE ============');
+  }
+
+  /// Both phones are in the call room and can hear each other.
+  void _markConnected() {
+    if (currentState != CallState.connecting) return;
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    callStartTime ??= DateTime.now();
+    print('[CallStateManager] ✅ Other person connected — call is live');
+    _update(CallState.inCall, activeCallPayload);
+  }
+
+  void _onConnectTimeout() {
+    if (currentState != CallState.connecting) return;
+    final payload = activeCallPayload;
+    final channel = payload?['channelName'] as String? ?? payload?['channel'] as String? ?? '';
+    final joined = _agoraService?.hasJoined ?? false;
+    print('[CallStateManager] ⏰ Connect timeout (local joined=$joined)');
+    _fail(
+      CallFailReason.connection,
+      payload,
+      channel,
+      message: joined
+          ? "The other person's phone couldn't connect to the call. Their internet may be too weak, or the app was closed."
+          : "Couldn't reach the call server. Check your internet connection.",
+    );
   }
 
   Future<void> _initAgoraForPayload(Map<String, dynamic>? payload) async {
@@ -273,7 +308,8 @@ class CallStateManager extends ChangeNotifier {
       final tokenResp = await CallApi.fetchAgoraToken(channel, uid);
       if (tokenResp == null) {
         print('[CallStateManager] ❌ failed to fetch Agora token');
-        _fail(CallFailReason.connection, payload, channel);
+        _fail(CallFailReason.connection, payload, channel,
+            message: "Couldn't get call access from the server. Check your internet connection.");
         return;
       }
 
@@ -283,7 +319,8 @@ class CallStateManager extends ChangeNotifier {
       if (appId.isEmpty || token.isEmpty) {
         // The server has no call keys configured — joining would fail with -101.
         print('[CallStateManager] ❌ server returned an empty call token/appId');
-        _fail(CallFailReason.connection, payload, channel);
+        _fail(CallFailReason.connection, payload, channel,
+            message: 'Call service setup problem: the server has no call keys configured.');
         return;
       }
 
@@ -293,9 +330,20 @@ class CallStateManager extends ChangeNotifier {
       await _agoraService!.initialize();
       print('[CallStateManager] ✅ AgoraService initialized successfully');
 
-      _agoraService!.onRemoteUid.listen((remoteUid) {
+      _remoteJoinSub?.cancel();
+      _remoteJoinSub = _agoraService!.onRemoteUid.listen((remoteUid) {
         print('[CallStateManager] 👤 Remote user joined: $remoteUid');
-        // Do not change CallState here. UI may listen to this stream from the AgoraService.
+        if (remoteUid != 0) _markConnected();
+      });
+
+      _fatalErrorSub?.cancel();
+      _fatalErrorSub = _agoraService!.onFatalError.listen((msg) {
+        print('[CallStateManager] ❌ Call connection error: $msg');
+        if (currentState == CallState.connecting ||
+            currentState == CallState.inCall ||
+            currentState == CallState.reconnecting) {
+          _fail(CallFailReason.connection, payload, channel, message: msg);
+        }
       });
 
       // CRITICAL: Listen for remote user leaving - this is a BACKUP mechanism
@@ -368,7 +416,7 @@ class CallStateManager extends ChangeNotifier {
       final joinEndTime = DateTime.now();
       final joinDuration = joinEndTime.difference(joinStartTime);
       _agoraJoined = true;
-      print('[CallStateManager] ✅ Joined Agora channel successfully in ${joinDuration.inMilliseconds}ms');
+      print('[CallStateManager] 📨 Join request sent in ${joinDuration.inMilliseconds}ms (waiting for the other person)');
       notifyListeners();
 
       final initEndTime = DateTime.now();
@@ -377,15 +425,22 @@ class CallStateManager extends ChangeNotifier {
     } catch (e) {
       print('[CallStateManager] _initAgoraForPayload failed: $e');
       final ch = payload?['channelName'] as String? ?? payload?['channel'] as String? ?? '';
-      _fail(CallFailReason.connection, payload, ch);
+      _fail(CallFailReason.connection, payload, ch,
+          message: "Couldn't start the call on this phone ($e).");
     }
   }
 
   /// Shows the failure screen (kept until the user taps Close), tells the other
   /// person why so their side doesn't hang on "Connecting…", and frees Agora.
-  Future<void> _fail(CallFailReason why, Map<String, dynamic>? payload, String channel) async {
-    if (currentState == CallState.idle || currentState == CallState.ended) return;
+  Future<void> _fail(CallFailReason why, Map<String, dynamic>? payload, String channel,
+      {String? message}) async {
+    if (currentState == CallState.idle ||
+        currentState == CallState.ended ||
+        currentState == CallState.failed) return;
+    _connectTimer?.cancel();
+    _connectTimer = null;
     failReason = why;
+    failMessage = message;
     lastEndReason = CallEndReason.failed;
     currentState = CallState.failed;
     notifyListeners();
@@ -409,6 +464,12 @@ class CallStateManager extends ChangeNotifier {
   }
 
   Future<void> _cleanupAgora() async {
+    _connectTimer?.cancel();
+    _connectTimer = null;
+    _remoteJoinSub?.cancel();
+    _remoteJoinSub = null;
+    _fatalErrorSub?.cancel();
+    _fatalErrorSub = null;
     _tokenExpirySub?.cancel();
     _tokenExpirySub = null;
     _connectionStateSub?.cancel();

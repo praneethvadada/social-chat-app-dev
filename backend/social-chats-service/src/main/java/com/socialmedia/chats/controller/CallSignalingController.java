@@ -83,6 +83,21 @@ public class CallSignalingController {
                 return;
             }
 
+            // Older app builds could address a signal to the sender themself
+            // (e.g. the callee hanging up from the minimized bar), so the other
+            // phone never heard the call ended. 1:1 channels are named
+            // chat_<callerId>_<calleeId> — route it to the other person.
+            if (recipientUserId.equals(senderUserId)) {
+                Long other = otherPartyFromChannel(message, senderUserId);
+                if (other == null) {
+                    logError("handleCallSignal", "Signal addressed to sender and no channel to recover recipient");
+                    return;
+                }
+                logInfo("handleCallSignal", "Redirecting self-addressed " + eventType + " to " + other, null);
+                recipientUserId = other;
+                fixRecipientInPayload(message, senderUserId, other);
+            }
+
             // ✅ BLOCKING FIX: Check if either user has blocked the other
             if (blockService.isEitherBlocked(senderUserId, recipientUserId)) {
                 logError("handleCallSignal", "Call blocked: users have blocking relationship");
@@ -402,5 +417,32 @@ public class CallSignalingController {
      */
     private void logError(String method, String message) {
         System.out.println("[CallSignalingController] ✗ " + method + " | ERROR: " + message);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Long otherPartyFromChannel(Map<String, Object> message, Long me) {
+        Object payload = message.get("payload");
+        Object ch = payload instanceof Map ? ((Map<String, Object>) payload).get("channelName") : message.get("channelName");
+        if (!(ch instanceof String)) return null;
+        String[] parts = ((String) ch).split("_");
+        if (parts.length != 3 || !"chat".equals(parts[0])) return null;
+        try {
+            Long a = Long.parseLong(parts[1]);
+            Long b = Long.parseLong(parts[2]);
+            if (a.equals(me)) return b;
+            if (b.equals(me)) return a;
+        } catch (NumberFormatException ignored) {}
+        return null;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void fixRecipientInPayload(Map<String, Object> message, Long me, Long other) {
+        if (message.containsKey("toUserId")) message.put("toUserId", other);
+        Object payload = message.get("payload");
+        if (payload instanceof Map) {
+            Map<String, Object> p = (Map<String, Object>) payload;
+            p.put("fromUserId", me);
+            p.put("toUserId", other);
+        }
     }
 }

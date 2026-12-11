@@ -176,6 +176,25 @@ class CallSignalingService {
             print('[CallSignalingService] ✅ setInCall completed');
           } else {
             print('[CallSignalingService] ❌ Ignoring CALL_ACCEPT, not in outgoingCalling state');
+            // A late accept for a call this phone already gave up on (or never
+            // made). Tell the other phone right away so it doesn't sit alone
+            // on "Connecting…". A duplicate accept for the call we're already
+            // connecting/in is left alone.
+            final acceptCh = payload['channelName'] as String?;
+            final activeCh = cm.activeCallPayload?['channelName'] as String?;
+            final sameLiveCall = acceptCh != null &&
+                acceptCh == activeCh &&
+                (cm.currentState == CallState.connecting ||
+                    cm.currentState == CallState.inCall ||
+                    cm.currentState == CallState.reconnecting);
+            if (!sameLiveCall && fromUserId != null && acceptCh != null && myUserId != null) {
+              ChatWebSocketService().sendCallSignal('CALL_END', {
+                'fromUserId': myUserId,
+                'toUserId': fromUserId,
+                'channelName': acceptCh,
+                'reason': kCallReasonFailed,
+              });
+            }
           }
           
           try {

@@ -8,6 +8,9 @@ import '../navigation/root_navigator_key.dart';
 const String kCallReasonNoPermission = 'no_permission';
 const String kCallReasonFailed = 'call_failed';
 
+/// Local only: Accept tapped on a call this phone had already turned down as busy.
+const String kCallReasonStaleAccept = 'stale_accept';
+
 /// Asks for the microphone (and camera for video) before a call starts.
 /// Returns true when everything needed is allowed. When something is
 /// refused it explains which one and offers to open the app's settings,
@@ -60,6 +63,9 @@ void showCallNotice(String? reason) {
         'microphone/camera access for RChat.';
   } else if (reason == kCallReasonFailed) {
     message = "The call couldn't be connected. Please try again in a moment.";
+  } else if (reason == kCallReasonStaleAccept) {
+    message = "That call couldn't be answered because another call was still "
+        'open on this phone. Ask them to call again.';
   } else {
     return;
   }

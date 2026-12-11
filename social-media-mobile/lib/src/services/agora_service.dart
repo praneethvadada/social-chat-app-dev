@@ -55,6 +55,59 @@ class AgoraService {
 
   final StreamController<ConnectionStateType> _connectionStateController =
       StreamController.broadcast();
+
+  /// True once Agora confirms *this* device is in the channel (not just that
+  /// joinChannel() was called).
+  bool hasJoined = false;
+
+  /// A user-readable reason the call can't connect (bad keys, server
+  /// refused, no network). Fires at most once per failure.
+  final StreamController<String> _fatalErrorController =
+      StreamController.broadcast();
+  Stream<String> get onFatalError => _fatalErrorController.stream;
+
+  static String? _messageForReason(ConnectionChangedReasonType r) {
+    switch (r) {
+      case ConnectionChangedReasonType.connectionChangedInvalidAppId:
+      case ConnectionChangedReasonType.connectionChangedInconsistentAppid:
+      case ConnectionChangedReasonType.connectionChangedLicenseValidationFailure:
+      case ConnectionChangedReasonType.connectionChangedCertificationVeryfyFailure:
+        return 'Call service setup problem: the call app ID was rejected.';
+      case ConnectionChangedReasonType.connectionChangedInvalidToken:
+      case ConnectionChangedReasonType.connectionChangedTokenExpired:
+        return 'Call service setup problem: the call key was rejected.';
+      case ConnectionChangedReasonType.connectionChangedRejectedByServer:
+      case ConnectionChangedReasonType.connectionChangedBannedByServer:
+        return 'The call server refused the connection.';
+      case ConnectionChangedReasonType.connectionChangedInvalidChannelName:
+        return 'This call could not be set up (invalid call room).';
+      case ConnectionChangedReasonType.connectionChangedJoinFailed:
+      case ConnectionChangedReasonType.connectionChangedKeepAliveTimeout:
+        return "Couldn't reach the call server. Check your internet connection.";
+      default:
+        return null;
+    }
+  }
+
+  static String? _messageForError(ErrorCodeType err) {
+    switch (err) {
+      case ErrorCodeType.errInvalidAppId:
+        return 'Call service setup problem: the call app ID was rejected.';
+      case ErrorCodeType.errInvalidToken:
+      case ErrorCodeType.errTokenExpired:
+        return 'Call service setup problem: the call key was rejected.';
+      case ErrorCodeType.errInvalidChannelName:
+        return 'This call could not be set up (invalid call room).';
+      case ErrorCodeType.errJoinChannelRejected:
+        return 'The call server refused the connection.';
+      default:
+        return null;
+    }
+  }
+
+  void _emitFatal(String msg) {
+    if (!_fatalErrorController.isClosed) _fatalErrorController.add(msg);
+  }
   Stream<ConnectionStateType> get onConnectionStateChanged =>
       _connectionStateController.stream;
 
@@ -83,6 +136,7 @@ class AgoraService {
       RtcEngineEventHandler(
         onJoinChannelSuccess: (connection, elapsed) {
           print('[AgoraService] onJoinChannelSuccess channel=${connection.channelId} uid=${connection.localUid}');
+          hasJoined = true;
         },
         onUserJoined: (connection, remoteUid, elapsed) {
           print('[AgoraService] onUserJoined uid=$remoteUid');
@@ -147,9 +201,19 @@ class AgoraService {
         onConnectionStateChanged: (connection, state, reason) {
           print('[AgoraService] 🔌 onConnectionStateChanged state=$state reason=$reason');
           _connectionStateController.add(state);
+          final msg = _messageForReason(reason);
+          if (msg != null &&
+              (state == ConnectionStateType.connectionStateFailed ||
+               reason != ConnectionChangedReasonType.connectionChangedKeepAliveTimeout)) {
+            _emitFatal(msg);
+          } else if (state == ConnectionStateType.connectionStateFailed) {
+            _emitFatal("Couldn't connect the call. Check your internet connection.");
+          }
         },
         onError: (err, msg) {
           print('[AgoraService] onError code=$err msg=$msg');
+          final m = _messageForError(err);
+          if (m != null) _emitFatal(m);
         },
       ),
     );
@@ -201,6 +265,7 @@ class AgoraService {
     if (_engine == null) return;
     await _engine!.leaveChannel();
     _remoteUids.clear();
+    hasJoined = false;
   }
 
   Future<void> dispose() async {
@@ -212,6 +277,7 @@ class AgoraService {
     await _activeSpeakerController.close();
     await _tokenWillExpireController.close();
     await _connectionStateController.close();
+    await _fatalErrorController.close();
     if (_engine != null) {
       await _engine!.release();
       _engine = null;

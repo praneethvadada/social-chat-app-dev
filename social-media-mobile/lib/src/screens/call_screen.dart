@@ -134,7 +134,8 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
       print(
           '[CallScreen] 🎬 Current state when determining role: $currentState');
 
-      if (currentState == CallState.inCall) {
+      if (currentState == CallState.inCall ||
+          currentState == CallState.connecting) {
         // Already in a call (e.g., accepted incoming call) - don't send CALL_INVITE
         print(
             '[CallScreen] ✅ Already in call (RECEIVER ACCEPTED) - skipping CALL_INVITE');
@@ -311,8 +312,10 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
 
       if (mounted) {
         try {
-          // Always base duration on callStartTime for stability
+          // Always base duration on callStartTime for stability. It's only
+          // set once the other person actually connects.
           final now = DateTime.now();
+          _callStartTime ??= CallStateManager().callStartTime;
           if (_callStartTime != null) {
             _callDuration.value = now.difference(_callStartTime!);
           } else {
@@ -372,7 +375,10 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
     _callTimer?.stop();
 
     // Calculate call duration in seconds
-    final durationSeconds = (_callTimer?.elapsedMilliseconds ?? 0) ~/ 1000;
+    // Only time actually connected counts (0 if it never connected).
+    final connectedAt = CallStateManager().callStartTime;
+    final durationSeconds =
+        connectedAt == null ? 0 : DateTime.now().difference(connectedAt).inSeconds;
     print('[CallScreen] 🔴 Call duration: $durationSeconds seconds');
 
     // Send end signal IMMEDIATELY (don't await)
@@ -623,7 +629,7 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                       ? Center(
                           child: Text(_errorMsg!,
                               style: const TextStyle(color: AppColors.danger)))
-                      : _joined
+                      : (_joined || cmState == CallState.connecting || cmState == CallState.inCall)
                           ? _buildInCallScreen(
                               context, userName, userInitials, theme)
                           : Center(
@@ -652,6 +658,12 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
     );
   }
 
+  /// True only once both phones are really talking (not just "accepted").
+  bool get _isLive {
+    final st = CallStateManager().currentState;
+    return st == CallState.inCall || st == CallState.reconnecting;
+  }
+
   Widget _buildFailedState(ThemeData theme) {
     final isPermission = CallStateManager().failReason == CallFailReason.permission;
     return Center(
@@ -667,7 +679,8 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                   ? (widget.isVideo
                       ? 'Camera and microphone access is needed for video calls.'
                       : 'Microphone access is needed for calls.')
-                  : "Couldn't connect the call. Please check your internet and try again.",
+                  : (CallStateManager().failMessage ??
+                      "Couldn't connect the call. Please check your internet and try again."),
               textAlign: TextAlign.center,
               style: TextStyle(
                   color: theme.colorScheme.onBackground, fontSize: 16),
@@ -756,10 +769,10 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.phone_in_talk,
+                          Icon(_isLive ? Icons.phone_in_talk : Icons.sync,
                               color: AppColors.primary, size: 16),
                           const SizedBox(width: 8),
-                          Text('$min:$sec',
+                          Text(_isLive ? '$min:$sec' : 'Connecting…',
                               style: TextStyle(
                                   color: theme.colorScheme.onBackground,
                                   fontWeight: FontWeight.bold,
@@ -833,7 +846,10 @@ class _CallScreenState extends State<CallScreen> with SingleTickerProviderStateM
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Audio call',
+                            _isLive
+                                ? 'Audio call'
+                                : 'Connecting… waiting for ${userName.split(' ').first} to join',
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontSize: 16,
                                 color: theme.colorScheme.onBackground

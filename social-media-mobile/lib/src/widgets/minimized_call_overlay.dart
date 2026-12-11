@@ -5,6 +5,7 @@ import 'package:agora_rtc_engine/agora_rtc_engine.dart';
 import '../models/user_profile.dart';
 import '../services/user_profile_cache.dart';
 import '../services/call_signaling_service.dart';
+import '../services/api_service.dart';
 import '../state/call_state_manager.dart';
 import '../navigation/root_navigator_key.dart';
 import '../screens/call_screen.dart';
@@ -45,8 +46,9 @@ class _MinimizedCallTimerState extends State<_MinimizedCallTimer> {
   Widget build(BuildContext context) {
     final min = _duration.inMinutes.remainder(60).toString().padLeft(2, '0');
     final sec = _duration.inSeconds.remainder(60).toString().padLeft(2, '0');
+    final live = CallStateManager().callStartTime != null;
     return Text(
-      '$min:$sec',
+      live ? '$min:$sec' : 'Connecting…',
       style: const TextStyle(
         color: Colors.white,
         fontWeight: FontWeight.bold,
@@ -79,8 +81,14 @@ List<Widget> buildMinimizedCallOverlay({
     case CallState.incomingRinging:
       stateLabel = 'Ringing...';
       break;
+    case CallState.connecting:
+      stateLabel = 'Connecting...';
+      break;
     case CallState.inCall:
       stateLabel = 'In call';
+      break;
+    case CallState.reconnecting:
+      stateLabel = 'Reconnecting...';
       break;
     default:
       stateLabel = 'Call';
@@ -97,13 +105,18 @@ List<Widget> buildMinimizedCallOverlay({
     print('[MinimizedCallOverlay] 🔴 Ending call from minimized overlay');
     
     try {
-      final fromUserId = callPayload['fromUserId'] as int? ?? 0;
-      final toUserId = callPayload['toUserId'] as int? ?? 0;
+      // The payload is the original invite (caller -> callee). Work out who
+      // the *other* person is from my own id, or the callee would send the
+      // end signal to themself and the caller's phone would never hang up.
+      final me = await ApiService.getUserId() ?? 0;
+      final from = callPayload['fromUserId'] as int? ?? 0;
+      final to = callPayload['toUserId'] as int? ?? 0;
+      final other = from == me ? to : from;
       final channelName = callPayload['channelName'] as String? ?? '';
 
       CallSignalingService().sendCallEnd(
-        fromUserId: fromUserId,
-        toUserId: toUserId,
+        fromUserId: me,
+        toUserId: other,
         channelName: channelName,
       );
     } catch (e) {

@@ -1,7 +1,7 @@
 name: social_chat_app
 description: A static mock social media + chat Flutter app scaffold.
 publish_to: 'none'
-version: 1.0.0+9
+version: 1.0.0+10
 environment:
   sdk: '>=3.0.0 <4.0.0'
 

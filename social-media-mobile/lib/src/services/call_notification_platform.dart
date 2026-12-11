@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:social_chat_app/src/state/call_state_manager.dart';
 import 'package:social_chat_app/src/services/call_signaling_service.dart';
 import 'package:social_chat_app/src/services/api_service.dart';
+import 'package:social_chat_app/src/utils/call_permissions.dart';
 
 /// Communicates with native Android CallNotificationService
 /// Uses MethodChannel to start/stop foreground call notifications
@@ -108,6 +109,21 @@ class CallNotificationPlatform {
       // Let's force it by transiently setting incomingRinging if needed, or update CallStateManager logic.
       // For now, let's assume CallStateManager checks are fine effectively, or we transiently set ringing.
       
+      // Only answer if this phone is actually ringing for THIS call (or idle,
+      // on a cold start from the notification). If another call is still
+      // open here, the app has already told the caller "busy" — accepting
+      // now would put this phone "in call" alone while the caller has hung
+      // up, so nothing would connect.
+      final st = callStateManager.currentState;
+      final ringingForThis = st == CallState.incomingRinging &&
+          (callStateManager.activeCallPayload?['channelName'] == channelName);
+      if (st != CallState.idle && !ringingForThis) {
+        print('[CallNotificationPlatform] ❌ Ignoring accept: state=$st is not ringing for $channelName');
+        await stopCallNotification();
+        showCallNotice(kCallReasonStaleAccept);
+        return;
+      }
+
       // Workaround: If idle, set ringing first to allow transition.
       if (callStateManager.currentState == CallState.idle) {
          print('[CallNotificationPlatform] ⚠️ State is IDLE (cold start?), setting transient incomingRinging');

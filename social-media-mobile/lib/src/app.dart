@@ -40,7 +40,9 @@ class MyApp extends ConsumerWidget {
         final showMinimizedOverlay = isMinimized && 
                                      (callState == CallState.outgoingCalling ||
                                       callState == CallState.incomingRinging ||
-                                      callState == CallState.inCall) && 
+                                      callState == CallState.connecting ||
+                                      callState == CallState.inCall ||
+                                      callState == CallState.reconnecting) && 
                                      callPayload != null;
         
         print('[MyApp] 🔍 isMinimized=$isMinimized, callState=$callState, showMinimizedOverlay=$showMinimizedOverlay');
