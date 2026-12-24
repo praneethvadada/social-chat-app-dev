@@ -28,6 +28,16 @@ public class JwtTokenProvider {
         return Long.parseLong(claims.getSubject());
     }
 
+    /** A refresh token is only good at auth-service's /refresh; as a Bearer token it would outlive the short access token. */
+    public boolean isRefreshToken(String token) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(token).getPayload();
+            return "refresh".equals(claims.get("purpose", String.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     /** Phase 7: true for a 2FA login-challenge token - see chats-service's identical method for the full reasoning (this token must never authenticate a real request). */
     public boolean isTwoFactorChallengeToken(String token) {
         try {

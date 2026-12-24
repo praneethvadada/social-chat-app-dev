@@ -8,6 +8,7 @@ import '../../models/post.dart';
 import '../../services/post_service.dart';
 import '../../state/app_state_manager.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/friendly_error.dart';
 
 class CreateEventScreen extends ConsumerStatefulWidget {
   const CreateEventScreen({super.key});
@@ -72,7 +73,7 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
         }
       }
     } catch (e) {
-      Fluttertoast.showToast(msg: 'Failed to create event: $e');
+      Fluttertoast.showToast(msg: 'Failed to create event: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _posting = false);
     }
@@ -93,6 +94,7 @@ class _CreateEventScreenState extends ConsumerState<CreateEventScreen> {
             child: Row(
               children: [
                 IconButton(
+                  tooltip: 'Back',
                   icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
                   onPressed: () {
                     if (Navigator.of(context).canPop()) {

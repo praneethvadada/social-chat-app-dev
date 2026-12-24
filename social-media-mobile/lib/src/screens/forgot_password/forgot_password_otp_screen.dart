@@ -3,6 +3,7 @@ import '../../components/app_logo.dart';
 import '../../theme/colors.dart';
 import '../../services/api_service.dart';
 import 'reset_password_screen.dart';
+import '../../utils/friendly_error.dart';
 
 class ForgotPasswordOtpScreen extends StatefulWidget {
   final String email;
@@ -124,7 +125,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
         );
       }
     } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '');
+      final msg = errorText(e);
       snack.showSnackBar(
         SnackBar(content: Text(msg.isNotEmpty ? msg : 'Verification failed')),
       );
@@ -169,7 +170,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
         });
       }
     } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '');
+      final msg = errorText(e);
       snack.showSnackBar(
         SnackBar(content: Text(msg.isNotEmpty ? msg : 'Failed to resend OTP')),
       );
@@ -188,6 +189,7 @@ class _ForgotPasswordOtpScreenState extends State<ForgotPasswordOtpScreen>
       appBar: AppBar(
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: themed.text),
           onPressed: () => Navigator.of(context).pop(),
         ),

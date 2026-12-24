@@ -13,6 +13,7 @@ import '../../services/group_api.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 /// G2: group info - profile, members grouped by role, and role/member actions
 /// gated by the viewer's own role. The backend enforces every rule again; this
@@ -110,7 +111,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
     } catch (e) {
       // Surface the backend's own permission wording.
       Fluttertoast.showToast(
-          msg: e.toString().replaceFirst('Exception: ', ''));
+          msg: errorText(e));
     }
   }
 
@@ -237,7 +238,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
       Fluttertoast.showToast(
-          msg: e.toString().replaceFirst('Exception: ', ''));
+          msg: errorText(e));
     }
   }
 
@@ -380,7 +381,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     if (mounted) setState(() => _group = updated);
                   } catch (e) {
                     Fluttertoast.showToast(
-                        msg: e.toString().replaceFirst('Exception: ', ''));
+                        msg: errorText(e));
                   }
                 },
               ),
@@ -413,7 +414,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                       if (mounted) setState(() => _group = updated);
                     } catch (e) {
                       Fluttertoast.showToast(
-                          msg: e.toString().replaceFirst('Exception: ', ''));
+                          msg: errorText(e));
                     }
                   },
                 ),
@@ -432,7 +433,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
     try {
       code = await GroupApi.fetchInviteCode(widget.group.id);
     } catch (e) {
-      Fluttertoast.showToast(msg: e.toString().replaceFirst('Exception: ', ''));
+      Fluttertoast.showToast(msg: errorText(e));
       return;
     }
     if (!mounted) return;
@@ -491,7 +492,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     Fluttertoast.showToast(msg: 'New link generated');
                   } catch (e) {
                     Fluttertoast.showToast(
-                        msg: e.toString().replaceFirst('Exception: ', ''));
+                        msg: errorText(e));
                   }
                 },
               ),
@@ -604,7 +605,7 @@ class _GroupInfoScreenState extends State<GroupInfoScreen> {
                     _load();
                   } catch (e) {
                     Fluttertoast.showToast(
-                        msg: e.toString().replaceFirst('Exception: ', ''));
+                        msg: errorText(e));
                   }
                 },
               ),

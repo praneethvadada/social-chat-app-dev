@@ -58,7 +58,7 @@ public class CallNotificationService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null) {
             String action = intent.getAction();
-            System.out.println(TAG + " onStartCommand: action=" + action);
+            DebugLog.print(TAG + " onStartCommand: action=" + action);
 
             if ("START_CALL".equals(action)) {
                 // Extract call details from intent
@@ -68,13 +68,13 @@ public class CallNotificationService extends Service {
                 isVideo = intent.getBooleanExtra("isVideo", false);
                 shouldPlayRingtone = intent.getBooleanExtra("playRingtone", true);
 
-                System.out.println(TAG + " START_CALL: callerId=" + callerId + ", name=" + callerName + ", video=" + isVideo);
+                DebugLog.print(TAG + " START_CALL: callerId=" + callerId + ", name=" + callerName + ", video=" + isVideo);
 
                 // Start foreground with ongoing notification and ringtone
                 startForegroundNotification(callerName);
 
             } else if ("STOP_CALL".equals(action)) {
-                System.out.println(TAG + " STOP_CALL received - stopping service");
+                DebugLog.print(TAG + " STOP_CALL received - stopping service");
                 removeBackgroundCallNotification();  // 🔴 BUG FIX #2: Remove background notification when call ends
                 stopRingtone();
                 stopForeground(true);
@@ -83,11 +83,11 @@ public class CallNotificationService extends Service {
                 // 🔴 BUG FIX #2: Show background "Call Running" notification
                 String callerName = intent.getStringExtra("callerName");
                 channelName = intent.getStringExtra("channelName");
-                System.out.println(TAG + " SHOW_BACKGROUND_NOTIFICATION: " + callerName);
+                DebugLog.print(TAG + " SHOW_BACKGROUND_NOTIFICATION: " + callerName);
                 showBackgroundCallNotification(callerName);
             } else if ("HIDE_BACKGROUND_NOTIFICATION".equals(action)) {
                 // 🔴 BUG FIX #2: Hide background notification
-                System.out.println(TAG + " HIDE_BACKGROUND_NOTIFICATION");
+                DebugLog.print(TAG + " HIDE_BACKGROUND_NOTIFICATION");
                 removeBackgroundCallNotification();
             }
         }
@@ -98,7 +98,7 @@ public class CallNotificationService extends Service {
     }
 
     private void startForegroundNotification(String callerName) {
-        System.out.println(TAG + " startForegroundNotification: callerName=" + callerName);
+        DebugLog.print(TAG + " startForegroundNotification: callerName=" + callerName);
 
         // Acquire wake lock to wake screen
         try {
@@ -111,10 +111,10 @@ public class CallNotificationService extends Service {
                     "CallNotification:WakeLock"
                 );
                 wakeLock.acquire(60000); // 60 seconds
-                System.out.println(TAG + " ✅ Wake lock acquired - screen will wake up");
+                DebugLog.print(TAG + " ✅ Wake lock acquired - screen will wake up");
             }
         } catch (Exception e) {
-            System.out.println(TAG + " ⚠️ Wake lock error: " + e.getMessage());
+            DebugLog.print(TAG + " ⚠️ Wake lock error: " + e.getMessage());
         }
 
         // Create call notification channel if needed
@@ -175,7 +175,7 @@ public class CallNotificationService extends Service {
 
         // Build notification
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(isVideo ? "Incoming Video Call" : "Incoming Audio Call")
             .setContentText((callerName != null && !callerName.isEmpty()) ? callerName : "Tap to answer")
             .setOngoing(true)
@@ -198,9 +198,9 @@ public class CallNotificationService extends Service {
             } else {
                 startForeground(NOTIFICATION_ID, builder.build());
             }
-            System.out.println(TAG + " ✅ Foreground service started with full-screen intent");
+            DebugLog.print(TAG + " ✅ Foreground service started with full-screen intent");
         } catch (Exception ex) {
-            System.out.println(TAG + " ⚠️ Foreground start blocked: " + ex.getMessage());
+            DebugLog.print(TAG + " ⚠️ Foreground start blocked: " + ex.getMessage());
             // Fall back to posting notification and stop service to avoid crash
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (notificationManager != null) {
@@ -212,7 +212,7 @@ public class CallNotificationService extends Service {
 
     /// 🔴 BUG FIX #2: Show background "Call Running" notification
     public void showBackgroundCallNotification(String callerName) {
-        System.out.println(TAG + " 📱 showBackgroundCallNotification called for: " + callerName);
+        DebugLog.print(TAG + " 📱 showBackgroundCallNotification called for: " + callerName);
         
         // Create notification channel for Android 8+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -228,7 +228,7 @@ public class CallNotificationService extends Service {
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (notificationManager != null) {
                 notificationManager.createNotificationChannel(channel);
-                System.out.println(TAG + " ✅ Background notification channel created");
+                DebugLog.print(TAG + " ✅ Background notification channel created");
             }
         }
 
@@ -247,7 +247,7 @@ public class CallNotificationService extends Service {
 
         // Build background "Call in Progress" notification
         NotificationCompat.Builder bgBuilder = new NotificationCompat.Builder(this, BACKGROUND_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Call in Progress")
                 .setContentText("Tap to return to call")
                 .setContentIntent(callPendingIntent)
@@ -271,34 +271,34 @@ public class CallNotificationService extends Service {
             } else {
                 startForeground(BACKGROUND_NOTIFICATION_ID, bgBuilder.build());
             }
-            System.out.println(TAG + " ✅ In-call foreground service started");
+            DebugLog.print(TAG + " ✅ In-call foreground service started");
         } catch (Exception e) {
             // Fall back to a plain notification rather than crash.
-            System.out.println(TAG + " ⚠️ In-call foreground start failed: " + e.getMessage());
+            DebugLog.print(TAG + " ⚠️ In-call foreground start failed: " + e.getMessage());
             try {
                 NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
                 if (notificationManager != null) {
                     notificationManager.notify(BACKGROUND_NOTIFICATION_ID, bgBuilder.build());
                 }
             } catch (Exception e2) {
-                System.out.println(TAG + " ❌ Error posting background notification: " + e2.getMessage());
+                DebugLog.print(TAG + " ❌ Error posting background notification: " + e2.getMessage());
             }
         }
     }
 
     /// 🔴 BUG FIX #2: Remove background "Call Running" notification
     public void removeBackgroundCallNotification() {
-        System.out.println(TAG + " 📵 removeBackgroundCallNotification called");
+        DebugLog.print(TAG + " 📵 removeBackgroundCallNotification called");
         try {
             NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
             if (notificationManager != null) {
                 notificationManager.cancel(BACKGROUND_NOTIFICATION_ID);
-                System.out.println(TAG + " ✅ Background notification removed");
+                DebugLog.print(TAG + " ✅ Background notification removed");
             }
             // The call is over: leave the foreground (frees the microphone type).
             stopForeground(true);
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error removing background notification: " + e.getMessage());
+            DebugLog.print(TAG + " ❌ Error removing background notification: " + e.getMessage());
         }
     }
 
@@ -323,12 +323,12 @@ public class CallNotificationService extends Service {
 
     @Override
     public void onDestroy() {
-        System.out.println(TAG + " onDestroy called - stopping foreground");
+        DebugLog.print(TAG + " onDestroy called - stopping foreground");
         stopRingtone();
         // Release wake lock
         if (wakeLock != null && wakeLock.isHeld()) {
             wakeLock.release();
-            System.out.println(TAG + " ✅ Wake lock released");
+            DebugLog.print(TAG + " ✅ Wake lock released");
         }
         stopForeground(true);
         super.onDestroy();
@@ -360,27 +360,27 @@ public class CallNotificationService extends Service {
 
     private void playRingtone() {
         if (mediaPlayer != null && mediaPlayer.isPlaying()) {
-            System.out.println(TAG + " ℹ️ MediaPlayer already playing");
+            DebugLog.print(TAG + " ℹ️ MediaPlayer already playing");
             return;
         }
         
         try {
             Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
             if (ringtoneUri == null) {
-                System.out.println(TAG + " ⚠️ Default RINGTONE uri is null, trying NOTIFICATION");
+                DebugLog.print(TAG + " ⚠️ Default RINGTONE uri is null, trying NOTIFICATION");
                 ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
             }
             if (ringtoneUri == null) {
-                System.out.println(TAG + " ⚠️ Default NOTIFICATION uri is null, trying ALARM");
+                DebugLog.print(TAG + " ⚠️ Default NOTIFICATION uri is null, trying ALARM");
                 ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
             }
             
             if (ringtoneUri == null) {
-                System.out.println(TAG + " ❌ All ringtone URIs are null, cannot play sound");
+                DebugLog.print(TAG + " ❌ All ringtone URIs are null, cannot play sound");
                 return;
             }
 
-            System.out.println(TAG + " 🎵 Preparing to play ringtone from URI: " + ringtoneUri.toString());
+            DebugLog.print(TAG + " 🎵 Preparing to play ringtone from URI: " + ringtoneUri.toString());
             
             mediaPlayer = new android.media.MediaPlayer();
             mediaPlayer.setDataSource(this, ringtoneUri);
@@ -399,10 +399,10 @@ public class CallNotificationService extends Service {
             mediaPlayer.prepare(); // Synchronous prepare (OK for local file)
             mediaPlayer.start();
             
-            System.out.println(TAG + " ✅ MediaPlayer started successfully (Looping=true)");
+            DebugLog.print(TAG + " ✅ MediaPlayer started successfully (Looping=true)");
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error starting MediaPlayer: " + e.getMessage());
-            e.printStackTrace();
+            DebugLog.print(TAG + " ❌ Error starting MediaPlayer: " + e.getMessage());
+            DebugLog.print(e);
         }
     }
 
@@ -414,10 +414,10 @@ public class CallNotificationService extends Service {
                 }
                 mediaPlayer.release();
                 mediaPlayer = null;
-                System.out.println(TAG + " ✅ MediaPlayer stopped and released");
+                DebugLog.print(TAG + " ✅ MediaPlayer stopped and released");
             }
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error stopping MediaPlayer: " + e.getMessage());
+            DebugLog.print(TAG + " ❌ Error stopping MediaPlayer: " + e.getMessage());
         }
     }
 }

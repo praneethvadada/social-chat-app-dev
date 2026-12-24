@@ -10,6 +10,7 @@ import '../../components/report_sheet.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class CommentsScreen extends StatefulWidget {
   final Post post;
@@ -74,7 +75,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
       setState(() => _isLoading = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error loading comments: $e')),
+          SnackBar(content: Text('Error loading comments: ${errorText(e)}')),
         );
       }
     }
@@ -121,7 +122,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
       _notifyMentioned(comment);
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
+        SnackBar(content: Text(errorText(e))),
       );
     } finally {
       setState(() => _isSubmitting = false);
@@ -284,6 +285,7 @@ class _CommentsScreenState extends State<CommentsScreen> {
                         ),
                         const SizedBox(width: 8),
                         IconButton(
+                          tooltip: 'Post comment',
                           onPressed: _isSubmitting ? null : _submitComment,
                           icon: _isSubmitting
                               ? SizedBox(
@@ -356,7 +358,7 @@ class _CommentTileState extends State<_CommentTile> {
       });
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
+        SnackBar(content: Text(errorText(e))),
       );
     } finally {
       setState(() => _isLiking = false);
@@ -532,7 +534,7 @@ class _ReplyTileState extends State<_ReplyTile> {
       });
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
+        SnackBar(content: Text(errorText(e))),
       );
     } finally {
       setState(() => _isLiking = false);
@@ -671,7 +673,7 @@ class _ReportCommentLinkState extends State<_ReportCommentLink> {
       await widget.onDeleted?.call();
     } catch (e) {
       messenger.showSnackBar(
-          SnackBar(content: Text('Could not delete comment: $e')));
+          SnackBar(content: Text('Could not delete comment: ${errorText(e)}')));
     }
   }
 

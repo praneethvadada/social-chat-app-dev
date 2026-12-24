@@ -24,6 +24,7 @@ import '../../responsive/desktop_content_wrapper.dart';
 import '../chats/chat_image_editor.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class CreatePostScreen extends ConsumerStatefulWidget {
   final int? editingPostId;
@@ -460,7 +461,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
           uploadedUrls.add(url);
           completed++;
         } catch (e) {
-          Fluttertoast.showToast(msg: 'Failed to upload media: $e');
+          Fluttertoast.showToast(msg: 'Failed to upload media: ${errorText(e)}');
           setState(() {
             _uploading = false;
             _progress = 0.0;
@@ -522,7 +523,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
         }
       }
     } catch (e) {
-      Fluttertoast.showToast(msg: 'Failed to post: $e');
+      Fluttertoast.showToast(msg: 'Failed to post: ${errorText(e)}');
     } finally {
       if (mounted) {
         setState(() {
@@ -570,6 +571,7 @@ class _CreatePostScreenState extends ConsumerState<CreatePostScreen>
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: 'Back',
                     icon: Icon(Icons.arrow_back,
                         color: theme.iconTheme.color ?? Colors.black87),
                     onPressed: _handleBack,

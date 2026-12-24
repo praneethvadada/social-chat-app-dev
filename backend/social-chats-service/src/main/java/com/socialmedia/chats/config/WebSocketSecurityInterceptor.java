@@ -66,7 +66,8 @@ public class WebSocketSecurityInterceptor implements ChannelInterceptor {
                 }
 
                 if (token != null && jwtTokenProvider.validateToken(token)
-                        && !jwtTokenProvider.isTwoFactorChallengeToken(token) && !jwtTokenProvider.isWebSessionConfirmToken(token)) {
+                        && !jwtTokenProvider.isTwoFactorChallengeToken(token) && !jwtTokenProvider.isWebSessionConfirmToken(token)
+                        && !jwtTokenProvider.isRefreshToken(token)) {
                     Long userId = jwtTokenProvider.getUserIdFromToken(token);
                     String sessionToken = jwtTokenProvider.getSessionIdFromToken(token);
                     System.out.println("[WebSocketSecurityInterceptor] ✅ Token validated, userId: " + userId);

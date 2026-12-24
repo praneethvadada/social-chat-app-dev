@@ -14,6 +14,8 @@ import java.util.Map;
 @Component
 public class JwtTokenProvider {
 
+    private static final String REFRESH_PURPOSE = "refresh";
+
     @Value("${jwt.secret}")
     private String jwtSecret;
 
@@ -35,11 +37,26 @@ public class JwtTokenProvider {
         return generateToken(userId, email, sessionToken, deviceId, jwtExpirationMs);
     }
 
+    /** Tagged with a "purpose" claim so it only works at /refresh, never as a Bearer access token (and vice versa). */
     public String generateRefreshToken(Long userId, String email, String sessionToken, Long deviceId) {
-        return generateToken(userId, email, sessionToken, deviceId, jwtRefreshExpirationMs);
+        return generateToken(userId, email, sessionToken, deviceId, jwtRefreshExpirationMs, REFRESH_PURPOSE);
+    }
+
+    /** True only for a token from generateRefreshToken: access, 2FA-challenge and web-session tokens must not be refreshable. */
+    public boolean isRefreshToken(String token) {
+        try {
+            Claims claims = Jwts.parser().verifyWith(getSigningKey()).build().parseSignedClaims(token).getPayload();
+            return REFRESH_PURPOSE.equals(claims.get("purpose", String.class));
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private String generateToken(Long userId, String email, String sessionToken, Long deviceId, long expirationTime) {
+        return generateToken(userId, email, sessionToken, deviceId, expirationTime, null);
+    }
+
+    private String generateToken(Long userId, String email, String sessionToken, Long deviceId, long expirationTime, String purpose) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expirationTime);
 
@@ -51,6 +68,9 @@ public class JwtTokenProvider {
         }
         if (deviceId != null) {
             claims.put("deviceId", deviceId);
+        }
+        if (purpose != null) {
+            claims.put("purpose", purpose);
         }
 
         return Jwts.builder()

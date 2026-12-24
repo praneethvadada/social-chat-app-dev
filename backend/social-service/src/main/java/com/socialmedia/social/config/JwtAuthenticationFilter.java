@@ -34,7 +34,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             System.out.println("[JWT FILTER] JWT token present: " + (jwt != null));
 
             if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)
-                    && !tokenProvider.isTwoFactorChallengeToken(jwt) && !tokenProvider.isWebSessionConfirmToken(jwt)) {
+                    && !tokenProvider.isTwoFactorChallengeToken(jwt) && !tokenProvider.isWebSessionConfirmToken(jwt)
+                    && !tokenProvider.isRefreshToken(jwt)) {
                 Long userId = tokenProvider.getUserIdFromToken(jwt);
                 String sessionToken = tokenProvider.getSessionIdFromToken(jwt);
                 System.out.println("[JWT FILTER] Token valid, userId: " + userId);

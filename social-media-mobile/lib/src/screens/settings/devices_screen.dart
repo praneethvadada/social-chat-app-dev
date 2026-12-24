@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../models/device_session.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 class DevicesScreen extends StatefulWidget {
   const DevicesScreen({super.key});
@@ -49,7 +50,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
       messenger.showSnackBar(SnackBar(content: Text('${device.displayName} logged out')));
       await _refresh();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Failed to log out device: $e')));
+      messenger.showSnackBar(SnackBar(content: Text('Failed to log out device: ${errorText(e)}')));
     }
   }
 
@@ -91,7 +92,7 @@ class _DevicesScreenState extends State<DevicesScreen> {
               return ListView(
                 children: [
                   const SizedBox(height: 80),
-                  Center(child: Text('Failed to load devices: ${snapshot.error}')),
+                  Center(child: Text('Failed to load devices: ${errorText(snapshot.error)}')),
                 ],
               );
             }

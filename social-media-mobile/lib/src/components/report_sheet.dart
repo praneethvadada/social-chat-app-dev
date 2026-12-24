@@ -9,6 +9,7 @@ enum ReportTarget { user, post, comment, story, message, group }
 
 /// Backend Report.Reason names with the wording shown to the user.
 const List<(String, String)> _reasons = [
+  ('CHILD_SAFETY', 'Child safety: abuse or exploitation of a minor'),
   ('SPAM', 'Spam'),
   ('HARASSMENT', 'Harassment or bullying'),
   ('HATE_SPEECH', 'Hate speech or symbols'),

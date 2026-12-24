@@ -24,6 +24,7 @@ import '../../components/squircle_avatar.dart';
 import 'group_info_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 /// G1: group conversation screen.
 /// Sends over REST (response is the delivery ack); receives live messages via
@@ -529,6 +530,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                   ),
                   const SizedBox(width: 8),
                   IconButton(
+                    tooltip: 'Send',
                     icon: Icon(Icons.send, color: primary),
                     onPressed: _send,
                   ),
@@ -642,7 +644,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
                     } catch (e) {
                       // Surfaces the backend's own reason (e.g. "Admins only").
                       Fluttertoast.showToast(
-                          msg: e.toString().replaceFirst('Exception: ', ''));
+                          msg: errorText(e));
                     }
                   },
                 )),
@@ -666,7 +668,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
       await _loadMessages();
       await _loadPinned();
     } catch (e) {
-      Fluttertoast.showToast(msg: e.toString().replaceFirst('Exception: ', ''));
+      Fluttertoast.showToast(msg: errorText(e));
     }
   }
 
@@ -870,6 +872,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             : null,
         trailing: _iAmAdmin
             ? IconButton(
+                tooltip: 'Unpin message',
                 icon: const Icon(Icons.close, size: 18),
                 onPressed: () => _runAction(
                     () => GroupApi.setPinned(pin.id, false), 'Unpinned'),
@@ -912,6 +915,7 @@ class _GroupChatScreenState extends State<GroupChatScreen> {
             ),
           ),
           IconButton(
+            tooltip: 'Cancel reply',
             icon: const Icon(Icons.close, size: 18),
             onPressed: () => setState(() => _replyingTo = null),
           ),

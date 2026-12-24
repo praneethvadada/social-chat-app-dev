@@ -325,6 +325,7 @@ class _CreateStatusScreenState extends State<CreateStatusScreen> {
                         top: 8,
                         right: 8,
                         child: IconButton(
+                          tooltip: 'Remove media',
                           icon: const Icon(Icons.close, color: Colors.white),
                           onPressed: () => setState(() => _mediaFile = null),
                         ),

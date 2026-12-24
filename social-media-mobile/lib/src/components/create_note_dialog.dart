@@ -4,6 +4,7 @@ import 'package:fluttertoast/fluttertoast.dart';
 
 import '../services/post_service.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../utils/friendly_error.dart';
 
 /// Quick text-only "Note" composer — posts through the same pipeline as a
 /// normal post (no media), which is what earns it the "Note" kind badge in
@@ -36,7 +37,7 @@ class _CreateNoteDialogState extends ConsumerState<CreateNoteDialog> {
       Fluttertoast.showToast(msg: 'Note posted');
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
-      Fluttertoast.showToast(msg: 'Failed to post note: $e');
+      Fluttertoast.showToast(msg: 'Failed to post note: ${errorText(e)}');
       if (mounted) setState(() => _posting = false);
     }
   }

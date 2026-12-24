@@ -7,6 +7,7 @@ import '../../models/post.dart';
 import '../../services/post_service.dart';
 import '../../state/app_state_manager.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/friendly_error.dart';
 
 class CreatePollScreen extends ConsumerStatefulWidget {
   const CreatePollScreen({super.key});
@@ -97,7 +98,7 @@ class _CreatePollScreenState extends ConsumerState<CreatePollScreen> {
         }
       }
     } catch (e) {
-      Fluttertoast.showToast(msg: 'Failed to create poll: $e');
+      Fluttertoast.showToast(msg: 'Failed to create poll: ${errorText(e)}');
     } finally {
       if (mounted) setState(() => _posting = false);
     }
@@ -118,6 +119,7 @@ class _CreatePollScreenState extends ConsumerState<CreatePollScreen> {
             child: Row(
               children: [
                 IconButton(
+                  tooltip: 'Back',
                   icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
                   onPressed: () {
                     if (Navigator.of(context).canPop()) {
@@ -236,6 +238,7 @@ class _CreatePollScreenState extends ConsumerState<CreatePollScreen> {
                     ),
                     if (_optionCtrls.length > 2)
                       IconButton(
+                        tooltip: 'Remove option',
                         icon: Icon(Icons.close, color: AppColors.mutedSolid),
                         onPressed: () => _removeOption(i),
                       ),

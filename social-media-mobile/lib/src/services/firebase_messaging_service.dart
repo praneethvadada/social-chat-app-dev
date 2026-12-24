@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'dart:async';
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -23,7 +24,17 @@ import 'group_api.dart';
 /// Handle background messages - MUST be top-level function with @pragma
 /// This is called by native Firebase code
 @pragma('vm:entry-point')
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) {
+  // This runs in its own isolate, outside main()'s silenced zone: in release, drop the debug logging
+  // here too, because it includes message contents.
+  if (!kReleaseMode) return _onBackgroundMessage(message);
+  return runZoned(
+    () => _onBackgroundMessage(message),
+    zoneSpecification: ZoneSpecification(print: (_, __, ___, ____) {}),
+  );
+}
+
+Future<void> _onBackgroundMessage(RemoteMessage message) async {
   print('[FCM] 🔔🔔🔔 BACKGROUND MESSAGE HANDLER CALLED 🔔🔔🔔');
   print('[FCM] messageId: ${message.messageId}');
   print('[FCM] notification: ${message.notification}');
@@ -277,7 +288,7 @@ class FirebaseMessagingService {
 
       // Android setup
       const AndroidInitializationSettings androidInitSettings =
-          AndroidInitializationSettings('@mipmap/ic_launcher');
+          AndroidInitializationSettings('@drawable/ic_notification');
 
       // iOS setup
       const DarwinInitializationSettings iosInitSettings =

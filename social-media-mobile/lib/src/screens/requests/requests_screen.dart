@@ -6,6 +6,7 @@ import '../user_profile_screen.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class RequestsScreen extends ConsumerStatefulWidget {
   const RequestsScreen({super.key});
@@ -38,7 +39,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = e.toString();
+        _error = errorText(e);
         _loading = false;
       });
     }
@@ -55,7 +56,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
       );
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: ${e.toString()}')),
+        SnackBar(content: Text('Failed: ${errorText(e)}')),
       );
     }
   }
@@ -71,6 +72,7 @@ class _RequestsScreenState extends ConsumerState<RequestsScreen> {
         backgroundColor: theme.cardColor,
         elevation: 0.5,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
           onPressed: () => Navigator.of(context).maybePop(),
         ),

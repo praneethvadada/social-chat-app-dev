@@ -384,6 +384,15 @@ class ChatWebSocketService {
     });
   }
 
+  /// Reconnects with the current access token: the one used last time may have expired since.
+  Future<void> _reconnect() async {
+    final userId = _currentUserId;
+    final token = await ApiService.getToken() ?? _currentToken;
+    // Logged out or switched account while reading the token.
+    if (token == null || userId <= 0 || userId != _currentUserId || _currentToken == null) return;
+    await connect(token, userId);
+  }
+
   void _onDisconnect(StompFrame frame) {
     print('[ChatWebSocketService] 🔴 DISCONNECTED');
     print('[ChatWebSocketService] ❌ Active subscriptions being cleared: ${_activeSubscriptions.toList()}');
@@ -399,7 +408,7 @@ class ChatWebSocketService {
       Future.delayed(const Duration(seconds: 5), () {
         if (!_isConnected && !_isConnecting) {
           print('[ChatWebSocketService] 🔄 Attempting reconnection for userId=$_currentUserId...');
-          connect(_currentToken!, _currentUserId).catchError((e) {
+          _reconnect().catchError((e) {
             print('[ChatWebSocketService] ❌ Reconnection failed: $e');
           });
         }
@@ -474,7 +483,7 @@ class ChatWebSocketService {
     Future.delayed(const Duration(seconds: 2), () {
       if (!_isConnected && !_isConnecting && _currentToken != null && _currentUserId > 0) {
         print('[ChatWebSocketService] 🔄 Attempting automatic reconnection...');
-        connect(_currentToken!, _currentUserId).catchError((e) {
+        _reconnect().catchError((e) {
           print('[ChatWebSocketService] ❌ Auto-reconnection failed: $e');
         });
       }
@@ -2306,7 +2315,7 @@ class ChatWebSocketService {
     
     // Reconnect
     print('[ChatWebSocketService] 🔄 Reconnecting with userId=$userId...');
-    await connect(token, userId);
+    await connect(await ApiService.getToken() ?? token, userId);
   }
 
   /// Clear all state (for logout)

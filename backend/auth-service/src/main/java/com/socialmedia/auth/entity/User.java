@@ -117,6 +117,18 @@ public class User {
     public Boolean getDeletionReminderSent() { return deletionReminderSent; }
     public void setDeletionReminderSent(Boolean v) { this.deletionReminderSent = v; }
     
+    /** Which Terms of Service version was accepted at signup, and when. Null for accounts created before this existed. */
+    @Column(name = "terms_version", length = 20)
+    private String termsVersion;
+
+    @Column(name = "terms_accepted_at")
+    private LocalDateTime termsAcceptedAt;
+
+    public String getTermsVersion() { return termsVersion; }
+    public void setTermsVersion(String v) { this.termsVersion = v; }
+    public LocalDateTime getTermsAcceptedAt() { return termsAcceptedAt; }
+    public void setTermsAcceptedAt(LocalDateTime v) { this.termsAcceptedAt = v; }
+
     // Firebase Cloud Messaging token for push notifications
     @Column(length = 500)
     private String fcmToken;

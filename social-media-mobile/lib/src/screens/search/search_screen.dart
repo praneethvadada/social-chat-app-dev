@@ -17,6 +17,7 @@ import '../user_profile_screen.dart';
 import 'hashtag_results_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   /// True when hosted as the persistent Discover tab (no back button, no
@@ -106,7 +107,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen>
     } catch (e) {
       setState(() => _searchResults = []);
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Search failed: $e')));
+          .showSnackBar(SnackBar(content: Text('Search failed: ${errorText(e)}')));
     } finally {
       setState(() => _isLoading = false);
     }

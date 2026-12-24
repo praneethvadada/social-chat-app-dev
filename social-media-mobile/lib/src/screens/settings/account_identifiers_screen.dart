@@ -3,6 +3,7 @@ import 'package:social_chat_app/src/theme/colors.dart';
 import '../../components/phone_number_field.dart';
 import '../../models/two_factor_status.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 /// Settings → Security → "Email & Phone". Lets a user who signed up with
 /// only one identifier (email XOR phone, enforced at registration) add the
@@ -38,7 +39,7 @@ class _AccountIdentifiersScreenState extends State<AccountIdentifiersScreen> {
     await _future;
   }
 
-  String _friendlyError(Object e) => e.toString().replaceFirst('Exception: ', '');
+  String _friendlyError(Object e) => errorText(e);
 
   // ---- Add email ----
 
@@ -213,7 +214,7 @@ class _AccountIdentifiersScreenState extends State<AccountIdentifiersScreen> {
               return ListView(
                 children: [
                   const SizedBox(height: 80),
-                  Center(child: Text('Failed to load status: ${snapshot.error}')),
+                  Center(child: Text('Failed to load status: ${errorText(snapshot.error)}')),
                 ],
               );
             }

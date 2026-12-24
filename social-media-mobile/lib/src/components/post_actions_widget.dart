@@ -9,6 +9,7 @@ import '../screens/comments/comments_screen.dart';
 import '../state/saved_posts_notifier.dart';
 import '../theme/colors.dart';
 import '../utils/net_image.dart';
+import '../utils/friendly_error.dart';
 
 class PostActionsWidget extends ConsumerStatefulWidget {
   final Post post;
@@ -141,7 +142,7 @@ class _PostActionsWidgetState extends ConsumerState<PostActionsWidget> {
                           children: [
                             Text('Forward to', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: theme.colorScheme.primary)),
                             const Spacer(),
-                            IconButton(icon: Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
+                            IconButton(tooltip: 'Close', icon: Icon(Icons.close), onPressed: () => Navigator.of(ctx).pop()),
                           ],
                         ),
                         const SizedBox(height: 8),
@@ -361,7 +362,7 @@ class _PostActionsWidgetState extends ConsumerState<PostActionsWidget> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error: $e'),
+            content: Text(errorText(e)),
             backgroundColor: AppColors.danger,
             duration: const Duration(seconds: 3),
           ),
@@ -392,7 +393,7 @@ class _PostActionsWidgetState extends ConsumerState<PostActionsWidget> {
       ref.read(savedPostsNotifierProvider.notifier).notifySaveChanged();
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e')),
+        SnackBar(content: Text(errorText(e))),
       );
     } finally {
       setState(() => _saving = false);

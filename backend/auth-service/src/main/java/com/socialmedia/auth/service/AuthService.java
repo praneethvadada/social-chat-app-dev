@@ -109,8 +109,14 @@ public class AuthService {
                     "Provide exactly one of email or phoneNumber", HttpStatus.BAD_REQUEST);
         }
 
+        checkAgeAndTerms(request);
+
         User user = new User();
         user.setUsername(request.getUsername());
+        if (hasAcceptedTerms(request)) {
+            user.setTermsVersion(request.getTermsVersion().trim());
+            user.setTermsAcceptedAt(LocalDateTime.now());
+        }
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setFullName(request.getFullName());
 
@@ -217,6 +223,36 @@ public class AuthService {
         );
         response.setDeviceId(deviceId);
         return response;
+    }
+
+    /** Minimum age in the published Privacy Policy and Terms of Service. */
+    static final int MINIMUM_AGE = 13;
+
+    /**
+     * Off until everyone uses an app version that sends these fields; then set SIGNUP_CONSENT_REQUIRED=true so signup is
+     * refused without them. An under-age date of birth is always refused.
+     */
+    @org.springframework.beans.factory.annotation.Value("${signup.consent-required:false}")
+    private boolean consentRequired;
+
+    private static boolean hasAcceptedTerms(RegisterRequest request) {
+        return request.getTermsVersion() != null && !request.getTermsVersion().isBlank();
+    }
+
+    /** The date of birth is only checked here, never stored. */
+    private void checkAgeAndTerms(RegisterRequest request) {
+        java.time.LocalDate dob = request.getDateOfBirth();
+        // UTC+14 is the furthest-ahead time zone: nobody is refused on their own birthday.
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneOffset.ofHours(14));
+        if (dob != null && dob.plusYears(MINIMUM_AGE).isAfter(today)) {
+            throw new AuthApiException(AuthApiException.ErrorCode.AGE_RESTRICTED,
+                    "You are not eligible to create an account.", HttpStatus.FORBIDDEN);
+        }
+        if (consentRequired && (dob == null || !hasAcceptedTerms(request))) {
+            throw new AuthApiException(AuthApiException.ErrorCode.CONSENT_REQUIRED,
+                    "Please update the app, then enter your date of birth and accept the Terms of Service to sign up.",
+                    HttpStatus.BAD_REQUEST);
+        }
     }
 
     @Transactional
@@ -584,32 +620,35 @@ public class AuthService {
         }
     }
 
+    /**
+     * Exchanges a refresh token for a new access + refresh token.
+     *
+     * Only a real refresh token is accepted: an access token or a 2FA challenge token is also a validly signed JWT, and
+     * accepting one here would skip the 2FA code. The token must belong to a session that is still ACTIVE, and the new
+     * tokens keep that same session, so logout and "log out this device" end refreshing too. The session row (not a
+     * per-user Redis key) is the check because one user can be signed in on several devices.
+     */
     public AuthResponse refreshToken(String refreshToken) {
-        if (!tokenProvider.validateToken(refreshToken)) {
+        if (!tokenProvider.validateToken(refreshToken) || !tokenProvider.isRefreshToken(refreshToken)) {
             throw new RuntimeException("Invalid refresh token");
         }
 
         Long userId = tokenProvider.getUserIdFromToken(refreshToken);
-        
-        try {
-            String storedToken = (String) redisTemplate.opsForValue().get("refresh_token:" + userId);
-            if (storedToken == null || !storedToken.equals(refreshToken)) {
-                throw new RuntimeException("Invalid refresh token");
-            }
-        } catch (Exception e) {
-            // Redis unavailable in local/dev; proceed without strict validation
-            // log.warn("Skipping refresh token validation due to cache error", e);
+        String sessionToken = tokenProvider.getSessionIdFromToken(refreshToken);
+        Long deviceId = tokenProvider.getDeviceIdFromToken(refreshToken);
+        if (deviceSessionService.checkAndTouch(sessionToken) != DeviceSessionService.SessionCheckResult.ACTIVE) {
+            throw new RuntimeException("Session is no longer active");
         }
 
         User user = userRepository.findById(userId)
             .orElseThrow(() -> new RuntimeException("User not found"));
+        if (user.getDeletionScheduledAt() != null || !Boolean.TRUE.equals(user.getEnabled())) {
+            throw new RuntimeException("Account is not active");
+        }
         userRestrictionService.assertCanLogin(userId);
 
-        // Not currently called by the client (it only ever uses the access
-        // token — see the architecture plan's Q4 discussion), so there's no
-        // existing session to re-link here; refreshed tokens carry no "sid".
-        String newAccessToken = tokenProvider.generateAccessToken(user.getId(), user.getEmail(), null, null);
-        String newRefreshToken = tokenProvider.generateRefreshToken(user.getId(), user.getEmail(), null, null);
+        String newAccessToken = tokenProvider.generateAccessToken(user.getId(), user.getEmail(), sessionToken, deviceId);
+        String newRefreshToken = tokenProvider.generateRefreshToken(user.getId(), user.getEmail(), sessionToken, deviceId);
 
         storeRefreshToken(user.getId(), newRefreshToken);
 

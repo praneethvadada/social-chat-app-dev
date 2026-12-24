@@ -8,6 +8,7 @@ import 'blocked_users_screen.dart';
 import '../forgot_password/forgot_password_otp_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class PrivacySettingsScreen extends ConsumerStatefulWidget {
   /// True when shown as the detail pane of the desktop Settings
@@ -120,7 +121,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Error updating privacy settings: $e'),
+            content: Text('Error updating privacy settings: ${errorText(e)}'),
             backgroundColor: AppColors.danger,
             duration: const Duration(seconds: 2),
           ),
@@ -171,7 +172,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+          SnackBar(content: Text(errorText(e))),
         );
       }
     }
@@ -259,7 +260,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.danger,
         ));
       }
@@ -339,7 +340,7 @@ class _PrivacySettingsScreenState extends ConsumerState<PrivacySettingsScreen> {
         // Show error message
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString().replaceAll('Exception: ', '')),
+            content: Text(errorText(e)),
             backgroundColor: AppColors.danger,
           ),
         );
@@ -460,7 +461,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
       print('Error loading close friends: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to load close friends: $e')),
+          SnackBar(content: Text('Failed to load close friends: ${errorText(e)}')),
         );
       }
       setState(() => _loading = false);
@@ -504,7 +505,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
       print('Error adding close friend: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to add close friend: $e')),
+          SnackBar(content: Text('Failed to add close friend: ${errorText(e)}')),
         );
       }
     }
@@ -523,7 +524,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
       print('Error removing close friend: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to remove close friend: $e')),
+          SnackBar(content: Text('Failed to remove close friend: ${errorText(e)}')),
         );
       }
     }
@@ -581,6 +582,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
                           title: Text(fullName),
                           subtitle: Text('@$username'),
                           trailing: IconButton(
+                            tooltip: 'Add close friend',
                             icon: const Icon(Icons.add_circle, color: AppColors.primary),
                             onPressed: () => _addFriend(userId!, fullName),
                           ),
@@ -627,6 +629,7 @@ class _CloseFriendsManagerState extends State<_CloseFriendsManager> {
                               title: Text(fullName),
                               subtitle: Text('@$username'),
                               trailing: IconButton(
+                                tooltip: 'Remove close friend',
                                 icon: const Icon(Icons.remove_circle, color: AppColors.danger),
                                 onPressed: () => _removeFriend(userId!, fullName),
                               ),

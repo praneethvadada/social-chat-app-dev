@@ -31,7 +31,7 @@ public class Report {
 
     public enum TargetType { USER, POST, COMMENT, STORY }
 
-    public enum Reason { SPAM, HARASSMENT, HATE_SPEECH, NUDITY, VIOLENCE, SCAM, IMPERSONATION, OTHER }
+    public enum Reason { SPAM, HARASSMENT, HATE_SPEECH, NUDITY, VIOLENCE, SCAM, IMPERSONATION, CHILD_SAFETY, OTHER }
 
     public enum Status { PENDING, REVIEWED, ACTION_TAKEN, DISMISSED }
 

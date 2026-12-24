@@ -1,14 +1,18 @@
 import 'package:country_code_picker/country_code_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import '../../components/app_logo.dart';
 import '../../components/custom_text_field.dart';
+import '../../components/legal_links.dart';
 import '../../components/phone_number_field.dart';
 import '../../components/segment_tabs.dart';
 import '../../components/two_step_card.dart';
 import '../../theme/colors.dart';
 import '../../services/api_service.dart';
 import '../../state/app_state_manager.dart';
+import '../../utils/age.dart';
+import '../../utils/friendly_error.dart';
 import 'otp_screen.dart';
 
 class SignupScreen extends ConsumerStatefulWidget {
@@ -27,6 +31,12 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
   final TextEditingController _passwordCtrl = TextEditingController();
   bool _obscure = true;
   bool _isLoading = false;
+  DateTime? _dateOfBirth;
+  bool _acceptedTerms = false;
+
+  /// Set once an under-age date was submitted, so it can't simply be changed and retried.
+  /// Kept until the app is closed.
+  static bool _ageRefused = false;
 
   /// 0 = sign up with Email, 1 = sign up with Phone — matches the backend's
   /// "exactly one of email or phoneNumber" signup requirement.
@@ -102,6 +112,24 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
               'Username can only contain letters, numbers, underscores, and periods — no spaces')));
       return;
     }
+    final dob = _dateOfBirth;
+    if (dob == null) {
+      snack.showSnackBar(
+          const SnackBar(content: Text('Please enter your date of birth')));
+      return;
+    }
+    if (_ageRefused || !isOldEnough(dob)) {
+      _ageRefused = true;
+      snack.showSnackBar(const SnackBar(
+          content: Text('You are not eligible to create an account.')));
+      return;
+    }
+    if (!_acceptedTerms) {
+      snack.showSnackBar(const SnackBar(
+          content: Text(
+              'Please accept the Terms of Service and Privacy Policy to continue')));
+      return;
+    }
     if (pass.length < 6) {
       snack.showSnackBar(const SnackBar(
           content: Text('Password must be at least 6 characters')));
@@ -158,6 +186,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                 username: user,
                 fullName: full,
                 password: pass,
+                dateOfBirth: dob,
               ),
             ),
           );
@@ -172,17 +201,49 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
         );
       }
     } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '');
-      snack.showSnackBar(
-        SnackBar(
-          content: Text(msg.isNotEmpty ? msg : 'Failed to send OTP'),
-        ),
-      );
+      snack.showSnackBar(SnackBar(content: Text(errorText(e))));
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
       }
     }
+  }
+
+  Future<void> _pickDateOfBirth() async {
+    FocusScope.of(context).unfocus();
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dateOfBirth ?? DateTime(now.year - 20, now.month),
+      firstDate: DateTime(now.year - 120),
+      lastDate: now,
+      initialDatePickerMode: DatePickerMode.year,
+      helpText: 'Date of birth',
+    );
+    if (picked != null && mounted) setState(() => _dateOfBirth = picked);
+  }
+
+  Widget _dateOfBirthField(BuildContext context) {
+    final themed = ThemedColors.of(context);
+    final dob = _dateOfBirth;
+    final label = dob == null
+        ? 'Date of birth'
+        : DateFormat('d MMMM yyyy').format(dob);
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: _pickDateOfBirth,
+        borderRadius: BorderRadius.circular(12),
+        child: InputDecorator(
+          decoration: InputDecoration(
+              suffixIcon: Icon(Icons.calendar_today_outlined,
+                  size: 20, color: themed.muted)),
+          child: Text(label,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: dob == null ? themed.mutedSolid : themed.text)),
+        ),
+      ),
+    );
   }
 
   @override
@@ -321,6 +382,7 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                             hintText: 'Password',
                             obscureText: _obscure,
                             suffix: IconButton(
+                              tooltip: _obscure ? 'Show password' : 'Hide password',
                               icon: Icon(
                                   _obscure
                                       ? Icons.visibility_off
@@ -330,9 +392,29 @@ class _SignupScreenState extends ConsumerState<SignupScreen>
                                   setState(() => _obscure = !_obscure),
                             ),
                           ),
+                          const SizedBox(height: 12),
+                          _dateOfBirthField(context),
                           const SizedBox(height: 16),
                           const TwoStepCard(),
-                          const SizedBox(height: 22),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Checkbox(
+                                value: _acceptedTerms,
+                                activeColor: AppColors.primary,
+                                semanticLabel:
+                                    'I agree to the Terms of Service and Privacy Policy',
+                                onChanged: (v) =>
+                                    setState(() => _acceptedTerms = v ?? false),
+                              ),
+                              const Expanded(
+                                child: LegalNotice(
+                                    prefix: 'I agree to the',
+                                    alignment: WrapAlignment.start),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
                           SizedBox(
                             width: double.infinity,
                             child: ElevatedButton(

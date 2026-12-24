@@ -41,6 +41,14 @@ public class RegisterRequest {
     // is simply skipped in that case; see AuthService.register()).
     private DeviceInfoRequest deviceInfo;
 
+    // Optional so not-yet-updated clients can still sign up (see AuthService.checkAgeAndTerms).
+    // The date of birth is only used for the minimum-age check and is never stored.
+    private java.time.LocalDate dateOfBirth;
+
+    /** Version (date) of the Terms of Service the user accepted, e.g. "2026-12-24". */
+    @Size(max = 20)
+    private String termsVersion;
+
     // Manual getters/setters to avoid Lombok dependency at runtime
     public String getUsername() { return username; }
     public void setUsername(String username) { this.username = username; }
@@ -52,6 +60,10 @@ public class RegisterRequest {
     public void setPassword(String password) { this.password = password; }
     public String getFullName() { return fullName; }
     public void setFullName(String fullName) { this.fullName = fullName; }
+    public java.time.LocalDate getDateOfBirth() { return dateOfBirth; }
+    public void setDateOfBirth(java.time.LocalDate dateOfBirth) { this.dateOfBirth = dateOfBirth; }
+    public String getTermsVersion() { return termsVersion; }
+    public void setTermsVersion(String termsVersion) { this.termsVersion = termsVersion; }
     public DeviceInfoRequest getDeviceInfo() { return deviceInfo; }
     public void setDeviceInfo(DeviceInfoRequest deviceInfo) { this.deviceInfo = deviceInfo; }
 }

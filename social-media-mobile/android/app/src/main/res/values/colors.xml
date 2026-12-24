@@ -2,4 +2,6 @@
 <resources>
     <!-- App primary color - matches Flutter AppColors.primary -->
     <color name="primary_color">#2DBE4F</color>
+    <!-- Behind the white "r" of the adaptive launcher icon; same green as the logo -->
+    <color name="launcher_background">#00A44E</color>
 </resources>

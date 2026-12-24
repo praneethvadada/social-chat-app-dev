@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../models/two_factor_status.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 /// Settings → Security → "Two-Factor Authentication" (spec Phase 6 —
 /// configuration only; the login-time challenge is Phase 7). Enabling or
@@ -78,7 +79,7 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
     }
   }
 
-  String _friendlyError(Object e) => e.toString().replaceFirst('Exception: ', '');
+  String _friendlyError(Object e) => errorText(e);
 
   Future<String?> _pickMethod(TwoFactorStatus status) {
     final themed = ThemedColors.of(context);
@@ -204,7 +205,7 @@ class _TwoFactorAuthScreenState extends State<TwoFactorAuthScreen> {
               return ListView(
                 children: [
                   const SizedBox(height: 80),
-                  Center(child: Text('Failed to load status: ${snapshot.error}')),
+                  Center(child: Text('Failed to load status: ${errorText(snapshot.error)}')),
                 ],
               );
             }

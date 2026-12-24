@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../models/mobile_storage_status.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 /// Spec §40: Settings → Security → "Mobile Chat Storage" — shows whether
 /// this device is the single active local-storage owner, and lets the user
@@ -38,7 +39,7 @@ class _MobileStorageScreenState extends State<MobileStorageScreen> {
       messenger.showSnackBar(const SnackBar(content: Text('Chat storage transferred to this device')));
       await _refresh();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text('Failed to transfer chat storage: $e')));
+      messenger.showSnackBar(SnackBar(content: Text('Failed to transfer chat storage: ${errorText(e)}')));
     } finally {
       if (mounted) setState(() => _transferring = false);
     }
@@ -60,7 +61,7 @@ class _MobileStorageScreenState extends State<MobileStorageScreen> {
               return ListView(
                 children: [
                   const SizedBox(height: 80),
-                  Center(child: Text('Failed to load status: ${snapshot.error}')),
+                  Center(child: Text('Failed to load status: ${errorText(snapshot.error)}')),
                 ],
               );
             }

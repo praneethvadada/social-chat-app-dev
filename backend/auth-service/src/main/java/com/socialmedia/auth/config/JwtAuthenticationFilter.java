@@ -67,7 +67,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // needs the exact same guard, for the exact same reason — see
             // isWebSessionConfirmToken's own doc comment.
             if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)
-                    && !tokenProvider.isTwoFactorChallengeToken(jwt) && !tokenProvider.isWebSessionConfirmToken(jwt)) {
+                    && !tokenProvider.isTwoFactorChallengeToken(jwt) && !tokenProvider.isWebSessionConfirmToken(jwt)
+                    && !tokenProvider.isRefreshToken(jwt)) {
                 String sessionToken = tokenProvider.getSessionIdFromToken(jwt);
                 SessionCheckResult sessionCheck = deviceSessionService.checkAndTouch(sessionToken);
 

@@ -16,6 +16,7 @@ import 'src/services/notification_service.dart';
 import 'src/services/connectivity_service.dart';
 import 'src/services/message_queue_service.dart';
 import 'src/services/firebase_messaging_service.dart';
+import 'src/services/crash_reporting.dart';
 import 'src/state/chat_store.dart';
 import 'src/state/call_state_manager.dart';
 import 'src/state/missed_calls_store.dart';
@@ -196,6 +197,12 @@ Future<void> _main() async {
     print('[MAIN] ✅ Firebase Messaging initialized at startup');
   } catch (e) {
     print('[MAIN] ⚠️ Firebase init error at startup: $e');
+  }
+
+  try {
+    await CrashReporting.start();
+  } catch (e) {
+    print('[MAIN] ⚠️ Crash reporting not started: $e');
   }
 
   // Only initialize critical services that must run before UI

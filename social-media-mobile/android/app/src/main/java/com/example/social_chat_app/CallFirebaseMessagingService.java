@@ -31,24 +31,24 @@ public class CallFirebaseMessagingService extends FirebaseMessagingService {
                 "CallFCMService:WakeLock"
             );
             wakeLock.acquire(10000); // Hold for 10 seconds max
-            System.out.println(TAG + " ⚡ WakeLock acquired for FCM processing");
+            DebugLog.print(TAG + " ⚡ WakeLock acquired for FCM processing");
         }
 
         try {
             Map<String, String> payload = remoteMessage.getData();
             if (payload == null || payload.isEmpty()) {
-                System.out.println(TAG + " ⚠️ Received FCM message with no data");
+                DebugLog.print(TAG + " ⚠️ Received FCM message with no data");
                 return;
             }
     
             String type = payload.get("type");
             if (type == null) {
-                System.out.println(TAG + " ⚠️ Missing type field in data payload");
+                DebugLog.print(TAG + " ⚠️ Missing type field in data payload");
                 return;
             }
     
             String typeUpper = type.toUpperCase();
-            System.out.println(TAG + " ✅ Received call-related FCM data: " + typeUpper);
+            DebugLog.print(TAG + " ✅ Received call-related FCM data: " + typeUpper);
     
             switch (typeUpper) {
                 case "CALL_INVITE":
@@ -61,12 +61,12 @@ public class CallFirebaseMessagingService extends FirebaseMessagingService {
                 default:
                     // Non-call notifications are handled by Flutter FirebaseMessagingService
                     // to avoid duplicate notifications from parallel native + Flutter handlers.
-                    System.out.println(TAG + " ℹ️ Non-call message ignored by native call service (type=" + type + ")");
+                    DebugLog.print(TAG + " ℹ️ Non-call message ignored by native call service (type=" + type + ")");
             }
         } finally {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
-                System.out.println(TAG + " ⚡ WakeLock released");
+                DebugLog.print(TAG + " ⚡ WakeLock released");
             }
         }
     }
@@ -99,7 +99,7 @@ public class CallFirebaseMessagingService extends FirebaseMessagingService {
             );
 
             NotificationCompat.Builder builder = new NotificationCompat.Builder(this, channelId)
-                    .setSmallIcon(android.R.drawable.ic_dialog_info)
+                    .setSmallIcon(R.drawable.ic_notification)
                     .setContentTitle(title != null ? title : "Notification")
                     .setContentText(body != null ? body : "")
                     .setAutoCancel(true)
@@ -110,10 +110,10 @@ public class CallFirebaseMessagingService extends FirebaseMessagingService {
             if (notificationManager != null) {
                 int notificationId = (int) (System.currentTimeMillis() % 1000000);
                 notificationManager.notify(notificationId, builder.build());
-                System.out.println(TAG + " ✅ Standard notification shown (id=" + notificationId + ", channel=" + channelId + ")");
+                DebugLog.print(TAG + " ✅ Standard notification shown (id=" + notificationId + ", channel=" + channelId + ")");
             }
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Failed to show standard notification: " + e.getMessage());
+            DebugLog.print(TAG + " ❌ Failed to show standard notification: " + e.getMessage());
         }
     }
 
@@ -164,13 +164,13 @@ public class CallFirebaseMessagingService extends FirebaseMessagingService {
         intent.putExtra("isVideo", Boolean.parseBoolean(payload.getOrDefault("isVideo", "false")));
         intent.putExtra("playRingtone", true);
         ContextCompat.startForegroundService(this, intent);
-        System.out.println(TAG + " ✅ START_CALL requested via foreground service");
+        DebugLog.print(TAG + " ✅ START_CALL requested via foreground service");
     }
 
     private void stopCallNotification() {
         Intent stopIntent = new Intent(this, CallNotificationService.class);
         stopIntent.setAction("STOP_CALL");
         ContextCompat.startForegroundService(this, stopIntent);
-        System.out.println(TAG + " ✅ STOP_CALL requested");
+        DebugLog.print(TAG + " ✅ STOP_CALL requested");
     }
 }

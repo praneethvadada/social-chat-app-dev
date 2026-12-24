@@ -16,7 +16,7 @@ class CallNotificationService {
     
     // Android initialization
     const AndroidInitializationSettings androidInitializationSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+        AndroidInitializationSettings('@drawable/ic_notification');
 
     // iOS initialization
     const DarwinInitializationSettings iosInitializationSettings =

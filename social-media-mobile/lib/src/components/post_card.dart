@@ -27,6 +27,7 @@ import 'natural_image.dart';
 import 'post_media_carousel.dart';
 import 'report_sheet.dart';
 import '../utils/net_image.dart';
+import '../utils/friendly_error.dart';
 
 /// Reference-style "kind" label — Poll/Event take priority (they're an
 /// explicit backend type), otherwise Photo/Video/Note is derived from what
@@ -594,7 +595,7 @@ class _PostHeaderState extends ConsumerState<_PostHeader> {
                     await ref.read(postProvider.notifier).removePost(post.id);
                     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Post deleted')));
                   } catch (e) {
-                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to delete: $e')));
+                    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to delete: ${errorText(e)}')));
                   }
                 }
                 return;
@@ -1055,6 +1056,7 @@ class _VotersSheetState extends State<_VotersSheet> {
                           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17)),
                     ),
                     IconButton(
+                      tooltip: 'Close',
                       icon: const Icon(Icons.close),
                       onPressed: () => Navigator.of(context).pop(),
                     ),

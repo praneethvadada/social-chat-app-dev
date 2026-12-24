@@ -24,4 +24,12 @@ class ApiConfig {
 
   // Public web domain used to build shareable profile links (/u/<username>).
   static const String webDomain = 'https://www.rchat.revolutionworldinc.com';
+
+  // Public policy pages (sources in public-pages/ at the repo root).
+  static const String termsUrl = '$webDomain/terms';
+  static const String privacyUrl = '$webDomain/privacy';
+  static const String childSafetyUrl = '$webDomain/child-safety';
+
+  /// "Last updated" date of the terms the user accepts at signup. Change it together with the page.
+  static const String termsVersion = '2026-12-24';
 }

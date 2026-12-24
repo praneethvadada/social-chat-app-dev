@@ -10,6 +10,7 @@ import '../services/api_service.dart';
 import '../services/firebase_messaging_service.dart';
 import '../services/call_signaling_service.dart';
 import '../utils/call_permissions.dart';
+import '../utils/friendly_error.dart';
 
 /// Global call state enum. After accept the call is `connecting` until the
 /// other person's audio actually arrives; only then does it become `inCall`.
@@ -426,7 +427,7 @@ class CallStateManager extends ChangeNotifier {
       print('[CallStateManager] _initAgoraForPayload failed: $e');
       final ch = payload?['channelName'] as String? ?? payload?['channel'] as String? ?? '';
       _fail(CallFailReason.connection, payload, ch,
-          message: "Couldn't start the call on this phone ($e).");
+          message: "Couldn't start the call on this phone (${errorText(e)}).");
     }
   }
 

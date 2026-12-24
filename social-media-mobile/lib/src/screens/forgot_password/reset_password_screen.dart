@@ -3,6 +3,7 @@ import '../../components/app_logo.dart';
 import '../../components/custom_text_field.dart';
 import '../../theme/colors.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 class ResetPasswordScreen extends StatefulWidget {
   final String email;
@@ -96,7 +97,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
         Navigator.of(context).popUntil((route) => route.isFirst);
       }
     } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '');
+      final msg = errorText(e);
       snack.showSnackBar(
         SnackBar(
           content: Text(msg.isNotEmpty ? msg : 'Failed to reset password'),
@@ -120,6 +121,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
       appBar: AppBar(
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: themed.text),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -160,6 +162,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                         hintText: 'New Password',
                         obscureText: _obscurePassword,
                         suffix: IconButton(
+                          tooltip: _obscurePassword ? 'Show password' : 'Hide password',
                           icon: Icon(
                             _obscurePassword
                                 ? Icons.visibility_off
@@ -175,6 +178,7 @@ class _ResetPasswordScreenState extends State<ResetPasswordScreen>
                         hintText: 'Confirm Password',
                         obscureText: _obscureConfirmPassword,
                         suffix: IconButton(
+                          tooltip: _obscureConfirmPassword ? 'Show password' : 'Hide password',
                           icon: Icon(
                             _obscureConfirmPassword
                                 ? Icons.visibility_off

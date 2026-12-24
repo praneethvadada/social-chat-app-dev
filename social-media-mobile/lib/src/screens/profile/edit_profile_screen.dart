@@ -8,6 +8,7 @@ import '../../components/media_picker.dart' show MediaPicker;
 import '../../theme/colors.dart';
 import '../../services/api_service.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class EditProfileScreen extends StatefulWidget {
   final String currentFullName;
@@ -129,7 +130,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isUploadingImage = false);
-        snack.showSnackBar(SnackBar(content: Text('Failed to upload image: ${e.toString()}')));
+        snack.showSnackBar(SnackBar(content: Text('Failed to upload image: ${errorText(e)}')));
       }
     }
   }
@@ -173,7 +174,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _isLoading = false);
-        final errorMsg = e.toString().replaceFirst('Exception: ', '');
+        final errorMsg = errorText(e);
         snack.showSnackBar(SnackBar(content: Text('Failed to update: $errorMsg')));
       }
     }  }
@@ -194,6 +195,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: 'Close',
                     icon: Icon(Icons.close, color: theme.iconTheme.color),
                     onPressed: () {
                       if (_isLoading) return; // Prevent pop while saving

@@ -285,7 +285,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
       if (mounted) {
         setState(() => _isFollowLoading = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: ${e.toString()}')),
+          SnackBar(content: Text('Failed: ${errorText(e)}')),
         );
       }
     }
@@ -339,7 +339,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed to block user: ${e.toString()}')),
+          SnackBar(content: Text('Failed to block user: ${errorText(e)}')),
         );
       }
     }
@@ -368,6 +368,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen> with Widg
                   child: Row(
                     children: [
                       IconButton(
+                        tooltip: 'Back',
                         icon: Icon(Icons.arrow_back,
                             color: theme.iconTheme.color),
                         onPressed: () => Navigator.of(context).pop(),

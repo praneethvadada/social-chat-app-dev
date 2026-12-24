@@ -108,6 +108,29 @@ class FriendlyError {
     );
   }
 
-  /// Just the sentence, for toasts and inline labels.
+  /// Just the sentence, for toasts and inline labels. See also [errorText].
   static String messageOf(Object? error) => FriendlyError.from(error).message;
 }
+
+/// What to show the user for [error].
+///
+/// Messages meant for people (our own `Exception('Wrong code')` and the server's "Username already
+/// exists") are kept; anything technical becomes a friendly sentence.
+String errorText(Object? error) {
+  if (error is Exception) {
+    var text = error.toString();
+    if (text.startsWith('Exception: ')) text = text.substring('Exception: '.length);
+    text = text.trim();
+    if (text.isNotEmpty && text.length <= 200 && !_technical.hasMatch(text)) {
+      return text;
+    }
+  }
+  return FriendlyError.messageOf(error);
+}
+
+final RegExp _technical = RegExp(
+  r'exception|error[:(]|errno|https?:|uri=|[<>{}\[\]]|\bnull\b|instance of|stack|sql|'
+  r'timed? ?out|not authenticated|unauthori[sz]ed|forbidden|internal server|bad gateway|'
+  r'\b[45]\d\d\b',
+  caseSensitive: false,
+);

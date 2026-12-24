@@ -89,6 +89,94 @@ class AuthServiceTest {
         return r;
     }
 
+    // ---- minimum age + terms ----
+
+    private void stubEmailSignup() {
+        lenient().when(otpService.hasRecentVerification(EMAIL, com.socialmedia.auth.entity.OtpVerification.Purpose.EMAIL_VERIFICATION)).thenReturn(true);
+        lenient().when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+        lenient().when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+            User u = inv.getArgument(0);
+            u.setId(1L);
+            return u;
+        });
+    }
+
+    @Test
+    void register_rejectsUnderAge_andSavesNothing() {
+        stubEmailSignup();
+        RegisterRequest request = baseRequest();
+        request.setEmail(EMAIL);
+        request.setTermsVersion("2026-12-24");
+        request.setDateOfBirth(java.time.LocalDate.now().minusYears(13).plusDays(3));
+        AuthApiException e = assertThrows(AuthApiException.class, () -> authService.register(request));
+        assertEquals(AuthApiException.ErrorCode.AGE_RESTRICTED, e.getErrorCode());
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
+    void register_atMinimumAge_recordsTermsVersion() {
+        stubEmailSignup();
+        RegisterRequest request = baseRequest();
+        request.setEmail(EMAIL);
+        request.setTermsVersion("2026-12-24");
+        request.setDateOfBirth(java.time.LocalDate.now().minusYears(13));
+        authService.register(request);
+        org.mockito.ArgumentCaptor<User> saved = org.mockito.ArgumentCaptor.forClass(User.class);
+        verify(userRepository).save(saved.capture());
+        assertEquals("2026-12-24", saved.getValue().getTermsVersion());
+        org.junit.jupiter.api.Assertions.assertNotNull(saved.getValue().getTermsAcceptedAt());
+    }
+
+    @Test
+    void register_withoutConsent_isRefusedOnlyWhenRequired() {
+        stubEmailSignup();
+        RegisterRequest request = baseRequest();
+        request.setEmail(EMAIL);
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "consentRequired", true);
+        AuthApiException e = assertThrows(AuthApiException.class, () -> authService.register(request));
+        assertEquals(AuthApiException.ErrorCode.CONSENT_REQUIRED, e.getErrorCode());
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "consentRequired", false);
+        assertEquals("access-token", authService.register(request).getAccessToken());
+    }
+
+    // ---- refreshToken() ----
+
+    private void stubRefresh(boolean isRefresh, DeviceSessionService.SessionCheckResult session) {
+        lenient().when(tokenProvider.validateToken("t")).thenReturn(true);
+        lenient().when(tokenProvider.isRefreshToken("t")).thenReturn(isRefresh);
+        lenient().when(tokenProvider.getUserIdFromToken("t")).thenReturn(1L);
+        lenient().when(tokenProvider.getSessionIdFromToken("t")).thenReturn("sid-1");
+        lenient().when(tokenProvider.getDeviceIdFromToken("t")).thenReturn(9L);
+        lenient().when(deviceSessionService.checkAndTouch("sid-1")).thenReturn(session);
+        User u = new User();
+        u.setId(1L);
+        u.setEmail(EMAIL);
+        lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(u));
+    }
+
+    @Test
+    void refresh_keepsTheSameSession() {
+        stubRefresh(true, DeviceSessionService.SessionCheckResult.ACTIVE);
+        assertEquals("access-token", authService.refreshToken("t").getAccessToken());
+        verify(tokenProvider).generateAccessToken(1L, EMAIL, "sid-1", 9L);
+        verify(tokenProvider).generateRefreshToken(1L, EMAIL, "sid-1", 9L);
+    }
+
+    @Test
+    void refresh_rejectsAccessAndChallengeTokens() {
+        stubRefresh(false, DeviceSessionService.SessionCheckResult.ACTIVE);
+        assertThrows(RuntimeException.class, () -> authService.refreshToken("t"));
+        verify(tokenProvider, never()).generateAccessToken(any(), any(), any(), any());
+    }
+
+    @Test
+    void refresh_rejectsRevokedAndUntrackedSessions() {
+        stubRefresh(true, DeviceSessionService.SessionCheckResult.REVOKED);
+        assertThrows(RuntimeException.class, () -> authService.refreshToken("t"));
+        stubRefresh(true, DeviceSessionService.SessionCheckResult.NOT_TRACKED);
+        assertThrows(RuntimeException.class, () -> authService.refreshToken("t"));
+    }
+
     // ---- register() ----
 
     @Test

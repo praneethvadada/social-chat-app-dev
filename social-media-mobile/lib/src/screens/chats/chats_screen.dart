@@ -17,6 +17,7 @@ import '../calls/calls_screen.dart';
 import '../../components/squircle_avatar.dart';
 import '../../responsive/desktop_content_wrapper.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/friendly_error.dart';
 // Call invite handling moved to global CallOverlayManager; imports removed
 
 class ChatsScreen extends StatefulWidget {
@@ -611,7 +612,7 @@ class _ChatsScreenState extends State<ChatsScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Delete failed: $e')),
+          SnackBar(content: Text('Delete failed: ${errorText(e)}')),
         );
       }
     } finally {

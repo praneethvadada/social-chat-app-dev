@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:video_player/video_player.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/friendly_error.dart';
 
 class FullscreenVideoPlayer extends StatefulWidget {
   final String videoUrl;
@@ -39,7 +40,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = e.toString();
+          _error = errorText(e);
         });
       }
     }
@@ -59,6 +60,7 @@ class _FullscreenVideoPlayerState extends State<FullscreenVideoPlayer> {
         backgroundColor: Colors.black87,
         iconTheme: const IconThemeData(color: Colors.white),
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),

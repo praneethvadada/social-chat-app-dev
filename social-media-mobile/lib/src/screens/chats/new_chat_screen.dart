@@ -5,6 +5,7 @@ import '../../services/api_service.dart';
 import 'chat_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class NewChatScreen extends StatefulWidget {
   const NewChatScreen({super.key});
@@ -86,7 +87,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
           _isSearching = false;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e')),
+          SnackBar(content: Text(errorText(e))),
         );
       }
     });
@@ -121,7 +122,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
     } catch (e) {
       // If profile load fails, be safe and block starting the chat
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Unable to start chat: $e')),
+        SnackBar(content: Text('Unable to start chat: ${errorText(e)}')),
       );
       return;
     }
@@ -177,6 +178,7 @@ class _NewChatScreenState extends State<NewChatScreen> {
               color: primary, fontSize: 20, fontWeight: FontWeight.w700),
         ),
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: primary),
           onPressed: () => Navigator.pop(context),
         ),

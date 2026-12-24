@@ -24,6 +24,7 @@ class _ChatImageEditorState extends State<ChatImageEditor> {
         elevation: 0,
         title: Text('Edit Image', style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w800)),
         leading: IconButton(
+          tooltip: 'Close',
           icon: Icon(Icons.close, color: theme.iconTheme.color),
           onPressed: () => Navigator.pop(context),
         ),

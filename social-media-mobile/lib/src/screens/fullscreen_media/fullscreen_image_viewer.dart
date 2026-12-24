@@ -44,11 +44,13 @@ class _FullscreenImageViewerState extends State<FullscreenImageViewer> {
         backgroundColor: Colors.black87,
         iconTheme: const IconThemeData(color: Colors.white),
         leading: IconButton(
+          tooltip: 'Back',
           icon: const Icon(Icons.arrow_back, color: Colors.white),
           onPressed: () => Navigator.pop(context),
         ),
         actions: [
           IconButton(
+            tooltip: 'Reset zoom',
             icon: const Icon(Icons.refresh, color: Colors.white),
             onPressed: _resetZoom,
           ),

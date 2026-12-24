@@ -33,7 +33,7 @@ class TwoStepCard extends StatelessWidget {
                 children: <Widget>[
                   Text(title, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700)),
                   const SizedBox(height: 4),
-                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppColors.muted)),
+                  Text(subtitle, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ThemedColors.of(context).muted)),
                 ],
               ),
             ),

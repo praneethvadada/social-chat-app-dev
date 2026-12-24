@@ -17,13 +17,13 @@ public class CallActionReceiver extends BroadcastReceiver {
         String callerId = intent.getStringExtra("callerId");
         boolean isVideo = intent.getBooleanExtra("isVideo", false); // Default to audio if missing
 
-        System.out.println(TAG + " onReceive: action=" + action + ", callerId=" + callerId + ", isVideo=" + isVideo);
+        DebugLog.print(TAG + " onReceive: action=" + action + ", callerId=" + callerId + ", isVideo=" + isVideo);
 
         if ("ANSWER_CALL".equals(action)) {
-            System.out.println(TAG + " 📞 ANSWER_CALL pressed");
+            DebugLog.print(TAG + " 📞 ANSWER_CALL pressed");
             handleAnswerCall(context, channelName, callerId, isVideo);
         } else if ("DECLINE_CALL".equals(action)) {
-            System.out.println(TAG + " 📵 DECLINE_CALL pressed");
+            DebugLog.print(TAG + " 📵 DECLINE_CALL pressed");
             handleDeclineCall(context, channelName, callerId);
         }
 
@@ -33,7 +33,7 @@ public class CallActionReceiver extends BroadcastReceiver {
 
     private void handleAnswerCall(Context context, String channelName, String callerId, boolean isVideo) {
         try {
-            System.out.println(TAG + " 📞 Bringing app to foreground and answering call");
+            DebugLog.print(TAG + " 📞 Bringing app to foreground and answering call");
             
             // Launch MainActivity with AGGRESSIVE flags to bring to foreground
             Intent mainIntent = new Intent(context, MainActivity.class);
@@ -49,17 +49,17 @@ public class CallActionReceiver extends BroadcastReceiver {
             mainIntent.putExtra("acceptCall", true); // Signal to automatically accept
             mainIntent.putExtra("isVideo", isVideo); // Pass video state
             context.startActivity(mainIntent);
-            System.out.println(TAG + " ✅ startActivity called to bring app to foreground");
+            DebugLog.print(TAG + " ✅ startActivity called to bring app to foreground");
             
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error handling answer call: " + e.getMessage());
-            e.printStackTrace();
+            DebugLog.print(TAG + " ❌ Error handling answer call: " + e.getMessage());
+            DebugLog.print(e);
         }
     }
 
     private void handleDeclineCall(Context context, String channelName, String callerId) {
         try {
-            System.out.println(TAG + " 📵 DECLINE_CALL pressed - Starting MainActivity to handle event");
+            DebugLog.print(TAG + " 📵 DECLINE_CALL pressed - Starting MainActivity to handle event");
             
             // We MUST start the activity because the app might be killed, 
             // and we need the Flutter Engine (and Auth Token) to send the Reject signal.
@@ -74,10 +74,10 @@ public class CallActionReceiver extends BroadcastReceiver {
             mainIntent.putExtra("callerId", callerId);
             context.startActivity(mainIntent);
             
-            System.out.println(TAG + " ✅ startActivity called for Decline");
+            DebugLog.print(TAG + " ✅ startActivity called for Decline");
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error handling decline call: " + e.getMessage());
-            e.printStackTrace();
+            DebugLog.print(TAG + " ❌ Error handling decline call: " + e.getMessage());
+            DebugLog.print(e);
         }
     }
 
@@ -86,9 +86,9 @@ public class CallActionReceiver extends BroadcastReceiver {
             // Directly STOP the service to kill notification and ringtone immediately
             Intent stopIntent = new Intent(context, CallNotificationService.class);
             context.stopService(stopIntent);
-            System.out.println(TAG + " ✅ Service stopped directly via stopService()");
+            DebugLog.print(TAG + " ✅ Service stopped directly via stopService()");
         } catch (Exception e) {
-            System.out.println(TAG + " ❌ Error stopping service: " + e.getMessage());
+            DebugLog.print(TAG + " ❌ Error stopping service: " + e.getMessage());
         }
     }
 }

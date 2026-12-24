@@ -33,7 +33,7 @@ class MainActivity : FlutterActivity() {
     private val lockHandler = Handler(Looper.getMainLooper())
     private val releaseIfUnconfirmed = Runnable {
         if (!flutterConfirmedCallUi) {
-            println("$TAG 🔐 No call screen appeared — leaving lock screen")
+            DebugLog.print("$TAG 🔐 No call screen appeared — leaving lock screen")
             setCallLockMode(false)
         }
     }
@@ -44,12 +44,12 @@ class MainActivity : FlutterActivity() {
 
         @JvmStatic
         fun invokeAcceptCall(callerId: String, channelName: String, isVideo: Boolean) {
-            println("[MainActivity] 📞 invokeAcceptCall: callerId=$callerId, channel=$channelName, isVideo=$isVideo")
+            DebugLog.print("[MainActivity] 📞 invokeAcceptCall: callerId=$callerId, channel=$channelName, isVideo=$isVideo")
             methodChannel?.invokeMethod("acceptCall", mapOf(
                 "callerId" to callerId,
                 "channelName" to channelName,
                 "isVideo" to isVideo
-            )) ?: println("[MainActivity] ⚠️ methodChannel is null, cannot invoke acceptCall")
+            )) ?: DebugLog.print("[MainActivity] ⚠️ methodChannel is null, cannot invoke acceptCall")
         }
 
         @JvmStatic
@@ -64,11 +64,11 @@ class MainActivity : FlutterActivity() {
 
         @JvmStatic
         fun invokeDeclineCall(callerId: String, channelName: String) {
-            println("[MainActivity] 📵 invokeDeclineCall: callerId=$callerId, channel=$channelName")
+            DebugLog.print("[MainActivity] 📵 invokeDeclineCall: callerId=$callerId, channel=$channelName")
             methodChannel?.invokeMethod("declineCall", mapOf(
                 "callerId" to callerId,
                 "channelName" to channelName
-            )) ?: println("[MainActivity] ⚠️ methodChannel is null, cannot invoke declineCall")
+            )) ?: DebugLog.print("[MainActivity] ⚠️ methodChannel is null, cannot invoke declineCall")
         }
     }
 
@@ -76,18 +76,18 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         updateLockScreenBehavior(intent)
         
-        println("$TAG onCreate called")
+        DebugLog.print("$TAG onCreate called")
         handleIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
-        println("$TAG ✅ onResume called - App is now in foreground")
+        DebugLog.print("$TAG ✅ onResume called - App is now in foreground")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        println("$TAG 📞 onNewIntent called - App brought to foreground")
+        DebugLog.print("$TAG 📞 onNewIntent called - App brought to foreground")
         setIntent(intent)
         updateLockScreenBehavior(intent)
         handleIntent(intent)
@@ -126,13 +126,13 @@ class MainActivity : FlutterActivity() {
             WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
         if (on) {
             window.addFlags(legacy)
-            println("$TAG 🔐 Lock-screen call mode ON")
+            DebugLog.print("$TAG 🔐 Lock-screen call mode ON")
         } else {
             lockHandler.removeCallbacks(releaseIfUnconfirmed)
             window.clearFlags(legacy or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             val locked = km?.isKeyguardLocked == true
-            println("$TAG 🔐 Lock-screen call mode OFF (phone locked=$locked)")
+            DebugLog.print("$TAG 🔐 Lock-screen call mode OFF (phone locked=$locked)")
             if (locked) moveTaskToBack(true)
         }
     }
@@ -142,7 +142,7 @@ class MainActivity : FlutterActivity() {
             val callerId = intent.getStringExtra("callerId") ?: "0"
             val channelName = intent.getStringExtra("channelName") ?: ""
             val isVideo = intent.getBooleanExtra("isVideo", false)
-            println("$TAG 📞 handleIntent: Found acceptCall extra. callerId=$callerId isVideo=$isVideo")
+            DebugLog.print("$TAG 📞 handleIntent: Found acceptCall extra. callerId=$callerId isVideo=$isVideo")
             
              stopCallNotification()
 
@@ -151,7 +151,7 @@ class MainActivity : FlutterActivity() {
                 invokeAcceptCall(callerId, channelName, isVideo)
             } else {
                 // Flutter not ready, cache it
-                println("$TAG ⚠️ Flutter not ready (isFlutterReady=$isFlutterReady), caching acceptCall action")
+                DebugLog.print("$TAG ⚠️ Flutter not ready (isFlutterReady=$isFlutterReady), caching acceptCall action")
                 pendingCallAction = mapOf(
                     "action" to "acceptCall",
                     "callerId" to callerId,
@@ -163,7 +163,7 @@ class MainActivity : FlutterActivity() {
         } else if (intent.getBooleanExtra("declineCall", false)) {
             val callerId = intent.getStringExtra("callerId") ?: "0"
             val channelName = intent.getStringExtra("channelName") ?: ""
-            println("$TAG 📵 handleIntent: Found declineCall extra. callerId=$callerId")
+            DebugLog.print("$TAG 📵 handleIntent: Found declineCall extra. callerId=$callerId")
 
             stopCallNotification()
 
@@ -171,7 +171,7 @@ class MainActivity : FlutterActivity() {
                 invokeDeclineCall(callerId, channelName)
                 // Minimize app check is handled by Flutter
             } else {
-                println("$TAG ⚠️ Flutter not ready (isFlutterReady=$isFlutterReady), caching declineCall action")
+                DebugLog.print("$TAG ⚠️ Flutter not ready (isFlutterReady=$isFlutterReady), caching declineCall action")
                 pendingCallAction = mapOf(
                     "action" to "declineCall",
                     "callerId" to callerId,
@@ -220,12 +220,12 @@ class MainActivity : FlutterActivity() {
                 // ... (omitted handlers for brevity, they are same as before) ...
                     when (call.method) {
                         "flutterReady" -> {
-                            println("$TAG 🚀 flutterReady received from Dart")
+                            DebugLog.print("$TAG 🚀 flutterReady received from Dart")
                             isFlutterReady = true
                             
                             // Execute cached actions now that Flutter is waiting
                             pendingCallAction?.let { action ->
-                                println("$TAG 🔄 Executing pending action via flutterReady: ${action["action"]}")
+                                DebugLog.print("$TAG 🔄 Executing pending action via flutterReady: ${action["action"]}")
                                 if (action["action"] == "acceptCall") {
                                     val isVideo = action["isVideo"]?.toBoolean() ?: false
                                     invokeAcceptCall(action["callerId"]!!, action["channelName"]!!, isVideo)
@@ -273,21 +273,21 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                         }
                         "minimizeApp" -> {
-                            println("$TAG 📉 minimizeApp called from Flutter")
+                            DebugLog.print("$TAG 📉 minimizeApp called from Flutter")
                             moveTaskToBack(true)
                             result.success(null)
                         }
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
-                    println("$TAG ❌ Error in method call: ${e.message}")
+                    DebugLog.print("$TAG ❌ Error in method call: ${e.message}")
                     result.error("ERROR", e.message, null)
                 }
             }
             
         // Check for pending actions
         pendingCallAction?.let { action ->
-            println("$TAG 🔄 Executing pending action: ${action["action"]}")
+            DebugLog.print("$TAG 🔄 Executing pending action: ${action["action"]}")
             if (action["action"] == "acceptCall") {
                 val isVideo = action["isVideo"]?.toBoolean() ?: false
                 invokeAcceptCall(action["callerId"]!!, action["channelName"]!!, isVideo)
@@ -306,7 +306,7 @@ class MainActivity : FlutterActivity() {
         channelName: String,
         isVideo: Boolean
     ) {
-        println("$TAG 📞 startCallNotification called")
+        DebugLog.print("$TAG 📞 startCallNotification called")
 
         val intent = Intent(this, CallNotificationService::class.java).apply {
             action = "START_CALL"
@@ -321,25 +321,25 @@ class MainActivity : FlutterActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 try {
                     startForegroundService(intent)
-                    println("$TAG ✅ startForegroundService succeeded")
+                    DebugLog.print("$TAG ✅ startForegroundService succeeded")
                 } catch (e: Exception) {
                     // This can happen if app is in background and restricted.
                     // But we likely was triggered by FCM which gives us temp whitelist.
-                    println("$TAG ⚠️ startForegroundService failed (${e.message}), falling back to startService")
+                    DebugLog.print("$TAG ⚠️ startForegroundService failed (${e.message}), falling back to startService")
                     startService(intent)
                 }
             } else {
                 startService(intent)
             }
-            println("$TAG ✅ startCallNotification sent to service")
+            DebugLog.print("$TAG ✅ startCallNotification sent to service")
         } catch (e: Exception) {
-            println("$TAG ❌ Error starting service: ${e.message}")
-            e.printStackTrace()
+            DebugLog.print("$TAG ❌ Error starting service: ${e.message}")
+            DebugLog.print(e)
         }
     }
 
     private fun stopCallNotification() {
-        println("$TAG 📵 stopCallNotification called")
+        DebugLog.print("$TAG 📵 stopCallNotification called")
 
         val intent = Intent(this, CallNotificationService::class.java).apply {
             action = "STOP_CALL"
@@ -347,15 +347,15 @@ class MainActivity : FlutterActivity() {
 
         try {
             stopService(intent)
-            println("$TAG ✅ stopCallNotification sent to service")
+            DebugLog.print("$TAG ✅ stopCallNotification sent to service")
         } catch (e: Exception) {
-            println("$TAG ❌ Error stopping service: ${e.message}")
-            e.printStackTrace()
+            DebugLog.print("$TAG ❌ Error stopping service: ${e.message}")
+            DebugLog.print(e)
         }
     }
 
     private fun showBackgroundCallNotification(callerName: String, channelName: String) {
-        println("$TAG 📱 showBackgroundCallNotification: $callerName")
+        DebugLog.print("$TAG 📱 showBackgroundCallNotification: $callerName")
         
         try {
             val intent = Intent(this, CallNotificationService::class.java).apply {
@@ -365,22 +365,22 @@ class MainActivity : FlutterActivity() {
             }
             startService(intent) // Background notifications don't strictly need startForeground IF we are already running? No, stick to pattern.
             // Actually, if we are in call, we are likely foreground.
-            println("$TAG ✅ Background notification service called")
+            DebugLog.print("$TAG ✅ Background notification service called")
         } catch (e: Exception) {
-            println("$TAG ❌ Error showing background notification: ${e.message}")
+            DebugLog.print("$TAG ❌ Error showing background notification: ${e.message}")
         }
     }
 
     private fun hideBackgroundCallNotification() {
-        println("$TAG 📵 hideBackgroundCallNotification")
+        DebugLog.print("$TAG 📵 hideBackgroundCallNotification")
         try {
             val intent = Intent(this, CallNotificationService::class.java).apply {
                 action = "HIDE_BACKGROUND_NOTIFICATION"
             }
             startService(intent)
-            println("$TAG ✅ Background notification hidden")
+            DebugLog.print("$TAG ✅ Background notification hidden")
         } catch (e: Exception) {
-            println("$TAG ❌ Error hiding background notification: ${e.message}")
+            DebugLog.print("$TAG ❌ Error hiding background notification: ${e.message}")
         }
     }
 }

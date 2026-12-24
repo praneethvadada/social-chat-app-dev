@@ -23,6 +23,7 @@ import '../../components/post_media_carousel.dart';
 import '../../components/report_sheet.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class PostDetailScreen extends ConsumerStatefulWidget {
   final Post post;
@@ -58,6 +59,7 @@ class _PostDetailScreenState extends ConsumerState<PostDetailScreen> {
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
           onPressed: () => Navigator.of(context).pop(),
         ),
@@ -364,7 +366,7 @@ class _PostDetailMenuState extends ConsumerState<_PostDetailMenu> {
               if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Post deleted')));
               Navigator.of(context).pop();
             } catch (e) {
-              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to delete: $e')));
+              if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Failed to delete: ${errorText(e)}')));
             }
           }
           return;

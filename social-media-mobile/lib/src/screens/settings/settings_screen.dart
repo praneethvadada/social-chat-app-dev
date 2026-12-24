@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as provider;
 import '../../theme/theme_provider.dart';
 import '../../theme/app_theme.dart';
+import '../../components/legal_links.dart';
+import '../../config/api_config.dart';
 import '../../services/api_service.dart';
 import '../../services/chat_websocket_service.dart';  // ✅ For sending offline status
 import '../../services/post_service.dart';
@@ -16,6 +18,7 @@ import '../../services/call_signaling_service.dart';
 import '../../services/firebase_messaging_service.dart';
 import '../../state/call_state_manager.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
+import '../../utils/friendly_error.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -95,7 +98,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         messenger.showSnackBar(const SnackBar(content: Text('Logged out')));
       } catch (e) {
         print('[LOGOUT] Error during logout: $e');
-        messenger.showSnackBar(SnackBar(content: Text('Logout error, session cleared: $e')));
+        messenger.showSnackBar(SnackBar(content: Text('Logout error, session cleared: ${errorText(e)}')));
       } finally {
         // Close the settings modal first, then redirect to get-started screen
         appNotifier.closeModal();
@@ -122,6 +125,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: Row(
                   children: [
                     IconButton(
+                      tooltip: 'Back',
                       icon: Icon(Icons.arrow_back, color: primary),
                       onPressed: () {
                         ref.read(appStateProvider.notifier).closeModal();
@@ -139,10 +143,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               const Divider(height: 1),
               if (!context.isDesktopClass) ...[
-                const SizedBox(height: 18),
-                _buildIndexTiles(context, isDark, primary, handleLogout),
-                const SizedBox(height: 12),
-                const Expanded(child: SizedBox()),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 18, bottom: 18),
+                    child: _buildIndexTiles(context, isDark, primary, handleLogout),
+                  ),
+                ),
               ] else
                 Expanded(
                   child: Row(
@@ -234,6 +240,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             onTap: () => _openSection(context, 2),
           ),
           const SizedBox(height: 12),
+          _buildLinkTile(context, Icons.privacy_tip, 'Privacy Policy', 'How we use and protect your data', ApiConfig.privacyUrl),
+          const SizedBox(height: 12),
+          _buildLinkTile(context, Icons.description, 'Terms of Service', 'Rules for using Revolution Chat', ApiConfig.termsUrl),
+          const SizedBox(height: 12),
+          _buildLinkTile(context, Icons.child_care, 'Child Safety', 'Our standards and how to report', ApiConfig.childSafetyUrl),
+          const SizedBox(height: 12),
           _buildTile(
             context,
             leading: Icons.logout,
@@ -246,6 +258,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
     );
   }
+
+  Widget _buildLinkTile(BuildContext context, IconData icon, String title, String subtitle, String url) => _buildTile(
+        context,
+        leading: icon,
+        title: title,
+        subtitle: subtitle,
+        trailing: const Icon(Icons.open_in_new, size: 20),
+        onTap: () => openLegalPage(context, url),
+      );
 
   Widget _buildTile(BuildContext context, {
     required IconData leading,

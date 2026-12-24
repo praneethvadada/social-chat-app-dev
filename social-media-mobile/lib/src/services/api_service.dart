@@ -94,6 +94,9 @@ class ApiService {
   // Use your computer's IP address instead of localhost for physical device testing
   static const String baseUrl = ApiConfig.baseUrl;
   static const String _tokenKey = 'accessToken';
+  static const String _refreshTokenKey = 'refreshToken';
+  /// When to swap the access token for a new one (ms since epoch, this phone's clock).
+  static const String _tokenRefreshAtKey = 'tokenRefreshAt';
   static const String _userIdKey = 'userId';
   // Phase 10 hardening: the access token used to live in this same
   // SharedPreferences store (a plaintext file, world-readable on a rooted
@@ -174,8 +177,92 @@ class ApiService {
       print('[TOKEN RETRIEVED] ${token.substring(0, min(20, token.length))}...');
     } else {
       print('[TOKEN RETRIEVED] null');
+      return null;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final refreshAt = prefs.getInt(_tokenRefreshAtKey);
+    if (refreshAt != null && DateTime.now().millisecondsSinceEpoch >= refreshAt) {
+      // One refresh at a time: screens ask for the token in parallel.
+      return await (_refreshing ??= _refreshAccessToken().whenComplete(() => _refreshing = null)) ?? token;
     }
     return token;
+  }
+
+  static Future<String?>? _refreshing;
+
+  static Future<String?> _readRefreshToken() async => kIsWeb
+      ? (await SharedPreferences.getInstance()).getString(_refreshTokenKey)
+      : await _secureStorage.read(key: _refreshTokenKey);
+
+  /// Swaps the refresh token for a new pair. Null if that didn't work: the caller then keeps using the
+  /// current token, which stays valid for a while after the refresh time.
+  static Future<String?> _refreshAccessToken() async {
+    try {
+      final refreshToken = await _readRefreshToken();
+      if (refreshToken == null) return null;
+      final response = await httpClient.post(
+        Uri.parse('$baseUrl/auth/refresh'),
+        body: {'refreshToken': refreshToken}, // in the body, so it never lands in a server access log
+      );
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        // Logged out (or switched account) while this was on its way: don't bring the old session back.
+        if (await _readRefreshToken() != refreshToken) return null;
+        final newToken = data['accessToken'] as String;
+        await setToken(newToken);
+        await _storeRefreshToken(newToken, data['refreshToken'] as String?);
+        return newToken;
+      }
+      if (response.statusCode == 401 && await _readRefreshToken() == refreshToken) {
+        await _clearRefreshToken(); // session ended on the server: stop trying
+      }
+    } catch (e) {
+      print('[TOKEN REFRESH] failed, keeping current token: $e');
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _jwtClaims(String jwt) {
+    try {
+      return json.decode(utf8.decode(base64Url.decode(base64Url.normalize(jwt.split('.')[1]))));
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  /// When to refresh a token received at [now]: after 80% of its lifetime. Uses the lifetime rather than the
+  /// expiry time, so a phone with a wrong clock still works. Null if the token has no lifetime.
+  static DateTime? refreshTimeFor(String accessToken, DateTime now) {
+    final claims = _jwtClaims(accessToken);
+    final iat = claims['iat'], exp = claims['exp'];
+    if (iat is! num || exp is! num || exp <= iat) return null;
+    return now.add(Duration(seconds: ((exp - iat) * 0.8).floor()));
+  }
+
+  static Future<void> _storeRefreshToken(String accessToken, String? refreshToken) async {
+    final refreshAt = refreshTimeFor(accessToken, DateTime.now());
+    // A server without the matching update issues refresh tokens that lose the session: don't use those.
+    if (refreshToken == null || refreshAt == null || _jwtClaims(refreshToken)['purpose'] != 'refresh') {
+      await _clearRefreshToken();
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    if (kIsWeb) {
+      await prefs.setString(_refreshTokenKey, refreshToken);
+    } else {
+      await _secureStorage.write(key: _refreshTokenKey, value: refreshToken);
+    }
+    await prefs.setInt(_tokenRefreshAtKey, refreshAt.millisecondsSinceEpoch);
+  }
+
+  static Future<void> _clearRefreshToken() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_tokenRefreshAtKey);
+    if (kIsWeb) {
+      await prefs.remove(_refreshTokenKey);
+    } else {
+      await _secureStorage.delete(key: _refreshTokenKey);
+    }
   }
 
   static Future<void> setToken(String token) async {
@@ -220,8 +307,9 @@ class ApiService {
     return prefs.getInt(_backendDeviceIdKey);
   }
 
-  static Future<void> _setSession({required String token, required int userId, String? username, String? email, String? fullName, int? backendDeviceId}) async {
+  static Future<void> _setSession({required String token, String? refreshToken, required int userId, String? username, String? email, String? fullName, int? backendDeviceId}) async {
     await setToken(token);
+    await _storeRefreshToken(token, refreshToken);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(_userIdKey, userId);
     if (username != null) await prefs.setString(_usernameKey, username);
@@ -243,6 +331,7 @@ class ApiService {
   static Future<void> clearSession() async {
     final prefs = await SharedPreferences.getInstance();
     final userId = await getUserId();
+    await _clearRefreshToken();
     await LocalCache.clearAll(); // saved chats/feed belong to this user only
     if (kIsWeb) {
       await prefs.remove(_tokenKey);
@@ -766,7 +855,7 @@ class ApiService {
     request.headers['Authorization'] = 'Bearer $token';
     request.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
 
-    final streamedResponse = await request.send();
+    final streamedResponse = await httpClient.send(request);
     final response = await http.Response.fromStream(streamedResponse);
 
     print('Upload Status: ${response.statusCode}');
@@ -1090,6 +1179,7 @@ class ApiService {
         print('\n[STORING IN SHAREDPREFERENCES]');
         await _setSession(
           token: accessToken,
+          refreshToken: data['refreshToken'],
           userId: userId is int ? userId : int.parse(userId.toString()),
           username: username,
           email: userEmail,
@@ -1147,6 +1237,7 @@ class ApiService {
       if (accessToken != null && userId != null) {
         await _setSession(
           token: accessToken,
+          refreshToken: data['refreshToken'],
           userId: userId is int ? userId : int.parse(userId.toString()),
           username: data['username'],
           email: data['email'],
@@ -1181,6 +1272,7 @@ class ApiService {
       if (accessToken != null && userId != null) {
         await _setSession(
           token: accessToken,
+          refreshToken: data['refreshToken'],
           userId: userId is int ? userId : int.parse(userId.toString()),
           username: data['username'],
           email: data['email'],
@@ -1215,6 +1307,7 @@ class ApiService {
     required String fullName,
     String? email,
     String? phoneNumber,
+    required DateTime dateOfBirth,
   }) async {
     assert((email != null) != (phoneNumber != null), 'Provide exactly one of email or phoneNumber');
     final deviceInfo = await DeviceIdentityService.getDeviceInfoPayload();
@@ -1228,6 +1321,9 @@ class ApiService {
         'password': password,
         'fullName': fullName,
         'deviceInfo': deviceInfo,
+        // Only checked by the server (minimum age), not stored.
+        'dateOfBirth': dateOfBirth.toIso8601String().substring(0, 10),
+        'termsVersion': ApiConfig.termsVersion,
       }),
     );
 
@@ -1242,6 +1338,7 @@ class ApiService {
       if (accessToken != null && userId != null) {
         await _setSession(
           token: accessToken,
+          refreshToken: data['refreshToken'],
           userId: userId is int ? userId : int.parse(userId.toString()),
           username: username,
           email: userEmail,

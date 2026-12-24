@@ -5,6 +5,7 @@ import '../state/app_state_manager.dart';
 import 'profile/user_profile_screen.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../utils/net_image.dart';
+import '../utils/friendly_error.dart';
 
 class FollowersListScreen extends ConsumerStatefulWidget {
   final int userId;
@@ -127,7 +128,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error: ${e.toString()}'),
+          content: Text(errorText(e)),
           backgroundColor: AppColors.danger,
           duration: const Duration(seconds: 2),
         ),
@@ -162,6 +163,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
           backgroundColor: theme.scaffoldBackgroundColor,
           elevation: 0,
           leading: IconButton(
+            tooltip: 'Back',
             icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
             onPressed: _handleBack,
           ),
@@ -185,7 +187,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Text('Error loading list: ${snapshot.error}'),
+                    Text('Error loading list: ${errorText(snapshot.error)}'),
                     const SizedBox(height: 16),
                     ElevatedButton(
                       onPressed: () {
@@ -283,7 +285,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
                               );
                             } catch (e) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error: $e')),
+                                SnackBar(content: Text(errorText(e))),
                               );
                             }
                           },
@@ -311,7 +313,7 @@ class _FollowersListScreenState extends ConsumerState<FollowersListScreen> {
                               );
                             } catch (e) {
                               ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('Error: $e')),
+                                SnackBar(content: Text(errorText(e))),
                               );
                             }
                           },

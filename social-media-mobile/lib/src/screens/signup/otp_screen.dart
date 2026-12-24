@@ -10,6 +10,7 @@ import '../../state/app_state_manager.dart';
 import '../../theme/colors.dart';
 import '../../theme/theme_provider.dart';
 import '../../services/firebase_messaging_service.dart';
+import '../../utils/friendly_error.dart';
 
 class OtpScreen extends ConsumerStatefulWidget {
   /// Provide exactly one of [email] or [phoneNumber] — matches whichever
@@ -21,6 +22,7 @@ class OtpScreen extends ConsumerStatefulWidget {
   final String username;
   final String fullName;
   final String password;
+  final DateTime dateOfBirth;
 
   const OtpScreen({
     super.key,
@@ -29,6 +31,7 @@ class OtpScreen extends ConsumerStatefulWidget {
     required this.username,
     required this.fullName,
     required this.password,
+    required this.dateOfBirth,
   }) : assert((email != null) != (phoneNumber != null), 'Provide exactly one of email or phoneNumber');
 
   bool get isPhone => phoneNumber != null;
@@ -135,6 +138,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen>
             fullName: widget.fullName,
             email: widget.email,
             phoneNumber: widget.phoneNumber,
+            dateOfBirth: widget.dateOfBirth,
           );
 
           snack.showSnackBar(
@@ -187,7 +191,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen>
           snack.showSnackBar(
             SnackBar(
               content: Text(
-                'Registration failed: ${e.toString().replaceFirst('Exception: ', '')}',
+                'Registration failed: ${errorText(e)}',
               ),
             ),
           );
@@ -201,7 +205,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen>
       }
     } catch (e) {
       snack.showSnackBar(
-        SnackBar(content: Text('Verification failed: $e')),
+        SnackBar(content: Text('Verification failed: ${errorText(e)}')),
       );
     } finally {
       if (mounted) {
@@ -241,7 +245,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen>
       }
     } catch (e) {
       snack.showSnackBar(
-        SnackBar(content: Text('Error: $e')),
+        SnackBar(content: Text(errorText(e))),
       );
     } finally {
       if (mounted) {

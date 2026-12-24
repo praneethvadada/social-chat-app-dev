@@ -37,6 +37,7 @@ import '../status/status_viewer_screen.dart';
 import '../../components/squircle_avatar.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../utils/net_image.dart';
+import '../../utils/friendly_error.dart';
 
 class ChatDetailScreen extends StatefulWidget {
   final Conversation conversation;
@@ -603,7 +604,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Failed to send message: $e'),
+          content: Text('Failed to send message: ${errorText(e)}'),
           backgroundColor: AppColors.danger,
         ),
       );
@@ -726,7 +727,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
             // Upload failure
             print('[ChatDetailScreen] Upload failed: $e');
             ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(content: Text('Upload failed: $e'))
+                SnackBar(content: Text('Upload failed: ${errorText(e)}'))
             );
             // Remove optimistic message on failure
             chatStore.removeMessage(widget.conversation.userId, clientMessageId);
@@ -743,7 +744,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
       _scrollToBottom();
     } catch (e) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Failed to send media: $e')));
+          .showSnackBar(SnackBar(content: Text('Failed to send media: ${errorText(e)}')));
     }
   }
 
@@ -830,6 +831,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
         leading: widget.embedded
             ? null
             : IconButton(
+                tooltip: 'Back',
                 icon: const Icon(Icons.arrow_back, color: AppColors.primary),
                 onPressed: () {
                   // ✅ Clear active chat BEFORE navigating back
@@ -923,10 +925,12 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
         ),
         actions: [
           IconButton(
+            tooltip: 'Voice call',
             icon: const Icon(Icons.call, color: AppColors.primary),
             onPressed: () => _startCall(conv.userId, false),
           ),
           IconButton(
+            tooltip: 'Video call',
             icon: const Icon(Icons.videocam, color: AppColors.primary),
             onPressed: () => _startCall(conv.userId, true),
           ),
@@ -1128,6 +1132,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
               child: Row(
                 children: [
                   IconButton(
+                    tooltip: 'Attach photo or video',
                     icon: const Icon(Icons.add_circle, color: AppColors.primary),
                     onPressed: _canSendMessages && _isNetworkOnline ? _pickAttachment : null,
                   ),
@@ -1155,6 +1160,7 @@ class _ChatDetailScreenState extends State<ChatDetailScreen> with WidgetsBinding
                     ),
                   ),
                   IconButton(
+                    tooltip: 'Send',
                     icon: const Icon(
                       Icons.send,
                       color: AppColors.primary,

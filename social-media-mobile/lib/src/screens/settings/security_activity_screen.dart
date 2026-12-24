@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:social_chat_app/src/theme/colors.dart';
 import '../../models/security_event.dart';
 import '../../services/api_service.dart';
+import '../../utils/friendly_error.dart';
 
 /// Settings → Security → "Security Activity" (spec Phase 8): a read-only
 /// log of security-relevant events on this account — logins, new devices,
@@ -45,7 +46,7 @@ class _SecurityActivityScreenState extends State<SecurityActivityScreen> {
         _hasMore = events.length == _pageSize;
       });
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      setState(() => _error = errorText(e));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -65,7 +66,7 @@ class _SecurityActivityScreenState extends State<SecurityActivityScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to load more: ${e.toString().replaceFirst('Exception: ', '')}')));
+            SnackBar(content: Text('Failed to load more: ${errorText(e)}')));
       }
     } finally {
       if (mounted) setState(() => _loadingMore = false);

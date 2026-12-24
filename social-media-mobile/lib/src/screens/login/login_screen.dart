@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:provider/provider.dart' as provider;
 import '../../components/app_logo.dart';
 import '../../components/custom_text_field.dart';
+import '../../components/legal_links.dart';
 import '../../components/phone_number_field.dart';
 import '../../components/segment_tabs.dart';
 import '../../theme/colors.dart';
@@ -21,6 +22,7 @@ import '../../state/chat_store.dart';
 import '../forgot_password/forgot_password_screen.dart';
 import '../appeals/appeal_screen.dart';
 import '../../services/firebase_messaging_service.dart';
+import '../../utils/friendly_error.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -223,7 +225,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
               'before your account is locked for 15 minutes.');
       snack.showSnackBar(SnackBar(content: Text(e.message)));
     } catch (e) {
-      final msg = e.toString().replaceFirst('Exception: ', '');
+      final msg = errorText(e);
       snack.showSnackBar(SnackBar(content: Text(msg.isNotEmpty ? msg : 'Login failed')));
     } finally {
       setState(() => _isLoading = false);
@@ -375,7 +377,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                             } catch (e) {
                               if (dialogContext.mounted) {
                                 ScaffoldMessenger.of(dialogContext).showSnackBar(
-                                    SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))));
+                                    SnackBar(content: Text(errorText(e))));
                               }
                             } finally {
                               setDialogState(() => resending = false);
@@ -541,6 +543,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                           hintText: 'Password',
                           obscureText: _obscure,
                           suffix: IconButton(
+                            tooltip: _obscure ? 'Show password' : 'Hide password',
                             icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility, color: themed.muted),
                             onPressed: () => setState(() => _obscure = !_obscure),
                           ),
@@ -639,6 +642,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                           ),
                           child: Text('Sign Up', style: TextStyle(color: AppColors.primary, fontWeight: FontWeight.w700)),
                         ),
+                        const SizedBox(height: 16),
+                        const LegalNotice(prefix: 'By using Revolution Chat you agree to the'),
                         const SizedBox(height: 24),
                       ],
                     ),

@@ -80,7 +80,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
       } catch (e) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to unblock user: ${e.toString()}')),
+            SnackBar(content: Text('Failed to unblock user: ${errorText(e)}')),
           );
         }
       }
@@ -109,6 +109,7 @@ class _BlockedUsersScreenState extends ConsumerState<BlockedUsersScreen> {
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Back',
           icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
           onPressed: () => Navigator.pop(context),
         ),
