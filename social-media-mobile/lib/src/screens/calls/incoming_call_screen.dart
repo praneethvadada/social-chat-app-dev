@@ -388,7 +388,7 @@ class _IncomingCallScreenState extends State<IncomingCallScreen>
                                 
                                 // Check mic/camera BEFORE accepting. If they're refused, don't
                                 // join — decline with a reason so the caller is told why.
-                                if (!await ensureCallPermissions(isVideo: isVideo)) {
+                                if (!await ensureCallPermissions(isVideo: isVideo, answering: true)) {
                                   final me = _myUserId != 0 ? _myUserId : (await ApiService.getUserId() ?? 0);
                                   await CallNotificationPlatform.stopCallNotification();
                                   CallSignalingService().sendCallReject(

@@ -1,5 +1,6 @@
 package com.example.social_chat_app
 
+import android.app.KeyguardManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -7,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +23,20 @@ class MainActivity : FlutterActivity() {
     // Cache for pending actions if Flutter isn't ready yet
     private var pendingCallAction: Map<String, String>? = null
     private var isFlutterReady = false // Track if Dart side has registered handlers
+
+    // Lock-screen rule: the app may only appear over the lock screen while a
+    // call screen is actually showing. Flutter turns this on/off as the call
+    // UI appears/disappears (setLockScreenCallMode). If a call notification
+    // opened us but no call screen ever shows (caller hung up first), the
+    // safety timer below turns it off again.
+    private var flutterConfirmedCallUi = false
+    private val lockHandler = Handler(Looper.getMainLooper())
+    private val releaseIfUnconfirmed = Runnable {
+        if (!flutterConfirmedCallUi) {
+            println("$TAG 🔐 No call screen appeared — leaving lock screen")
+            setCallLockMode(false)
+        }
+    }
 
     companion object {
         @JvmStatic
@@ -81,30 +98,45 @@ class MainActivity : FlutterActivity() {
             intent?.getBooleanExtra("acceptCall", false) == true ||
             intent?.getBooleanExtra("declineCall", false) == true
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            setShowWhenLocked(isCallIntent)
-            setTurnScreenOn(isCallIntent)
-        }
-
         if (isCallIntent) {
-            window.addFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-            println("$TAG 🔐 Lock-screen call flags ENABLED")
-        } else {
-            window.clearFlags(
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON or
-                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
-                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-            )
-            println("$TAG 🔐 Lock-screen call flags DISABLED")
+            // Wake the screen and show the ringing/call screen over the lock
+            // screen. Flutter confirms once the call screen is up; otherwise
+            // we back out after a short wait.
+            setCallLockMode(true)
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (!flutterConfirmedCallUi) {
+                lockHandler.removeCallbacks(releaseIfUnconfirmed)
+                lockHandler.postDelayed(releaseIfUnconfirmed, 20_000)
+            }
+        } else if (!flutterConfirmedCallUi) {
+            setCallLockMode(false)
         }
     }
-    
+
+    /** Show (or stop showing) this activity over the lock screen. When turned
+     *  off while the phone is locked, the app moves behind the lock screen so
+     *  no other screen (chats, feed...) can be seen without unlocking. */
+    private fun setCallLockMode(on: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(on)
+            setTurnScreenOn(on)
+        }
+        val legacy = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+            WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+            WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON
+        if (on) {
+            window.addFlags(legacy)
+            println("$TAG 🔐 Lock-screen call mode ON")
+        } else {
+            lockHandler.removeCallbacks(releaseIfUnconfirmed)
+            window.clearFlags(legacy or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val locked = km?.isKeyguardLocked == true
+            println("$TAG 🔐 Lock-screen call mode OFF (phone locked=$locked)")
+            if (locked) moveTaskToBack(true)
+        }
+    }
+
     private fun handleIntent(intent: Intent) {
         if (intent.getBooleanExtra("acceptCall", false)) {
             val callerId = intent.getStringExtra("callerId") ?: "0"
@@ -232,6 +264,12 @@ class MainActivity : FlutterActivity() {
                         }
                         "hideBackgroundCallNotification" -> {
                             hideBackgroundCallNotification()
+                            result.success(null)
+                        }
+                        "setLockScreenCallMode" -> {
+                            val on = call.argument<Boolean>("enabled") ?: false
+                            flutterConfirmedCallUi = on
+                            setCallLockMode(on)
                             result.success(null)
                         }
                         "minimizeApp" -> {

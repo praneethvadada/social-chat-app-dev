@@ -124,6 +124,33 @@ class CallNotificationPlatform {
         return;
       }
 
+      // Check mic (and camera for video) BEFORE accepting, like the in-app
+      // ringing screen does. Otherwise the phone shows "Connecting…" while
+      // Android asks for the mic, or joins with no mic at all.
+      if (!await ensureCallPermissions(isVideo: isVideo, answering: true)) {
+        print('[CallNotificationPlatform] ❌ Permission refused — declining with reason');
+        await stopCallNotification();
+        await CallSignalingService().sendCallReject(
+          fromUserId: myUserId,
+          toUserId: int.tryParse(callerId) ?? 0,
+          channelName: channelName,
+          reason: kCallReasonNoPermission,
+        );
+        if (callStateManager.currentState == CallState.incomingRinging) {
+          await callStateManager.reset();
+        }
+        return;
+      }
+      // The caller may have hung up while the permission prompt was open.
+      final after = callStateManager.currentState;
+      if (after != CallState.idle &&
+          !(after == CallState.incomingRinging &&
+              callStateManager.activeCallPayload?['channelName'] == channelName)) {
+        print('[CallNotificationPlatform] ⚠️ Call changed while asking for permission (state=$after) — not accepting');
+        await stopCallNotification();
+        return;
+      }
+
       // Workaround: If idle, set ringing first to allow transition.
       if (callStateManager.currentState == CallState.idle) {
          print('[CallNotificationPlatform] ⚠️ State is IDLE (cold start?), setting transient incomingRinging');

@@ -11,6 +11,7 @@ import 'src/services/call_overlay_manager.dart';
 import 'src/services/group_call_signaling_service.dart';
 import 'src/services/group_call_overlay_manager.dart';
 import 'src/services/call_notification_platform.dart';
+import 'src/services/lock_screen_call_guard.dart';
 import 'src/services/notification_service.dart';
 import 'src/services/connectivity_service.dart';
 import 'src/services/message_queue_service.dart';
@@ -255,6 +256,7 @@ Future<void> _main() async {
 
   try {
     CallNotificationPlatform.initializeMethodHandlers();
+    LockScreenCallGuard.start(); // only call screens may show over the lock screen
     CallNotificationPlatform.signalFlutterReady();
     print('[MAIN] ✅ Native method handlers initialized');
   } catch (e) {
