@@ -19,7 +19,7 @@ public class ReportRequest {
     @NotNull(message = "targetId is required")
     private Long targetId;
 
-    /** SPAM, HARASSMENT, HATE_SPEECH, NUDITY, VIOLENCE, SCAM, IMPERSONATION or OTHER. */
+    /** SPAM, HARASSMENT, HATE_SPEECH, NUDITY, VIOLENCE, SCAM, IMPERSONATION, CHILD_SAFETY or OTHER. */
     @NotBlank(message = "reason is required")
     private String reason;
 

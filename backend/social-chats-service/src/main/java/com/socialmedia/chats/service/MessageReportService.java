@@ -20,7 +20,7 @@ import java.util.*;
  */
 @Service
 public class MessageReportService {
-    static final Set<String> REASONS = Set.of("SPAM", "HARASSMENT", "HATE_SPEECH", "NUDITY", "VIOLENCE", "SCAM", "IMPERSONATION", "OTHER");
+    static final Set<String> REASONS = Set.of("SPAM", "HARASSMENT", "HATE_SPEECH", "NUDITY", "VIOLENCE", "SCAM", "IMPERSONATION", "CHILD_SAFETY", "OTHER");
     static final int CONTEXT_MESSAGES = 5;
     static final int MAX_MEMBERS = 50;
 

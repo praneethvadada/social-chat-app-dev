@@ -25,8 +25,8 @@ public class ReportIngestService {
     private static final Logger log = LoggerFactory.getLogger(ReportIngestService.class);
     private static final ParameterizedTypeReference<List<Map<String, Object>>> ROWS = new ParameterizedTypeReference<>() {};
     private static final Map<String, String> CATEGORY = Map.of("SPAM", "SPAM", "HARASSMENT", "HARASSMENT", "HATE_SPEECH", "HATE_SPEECH",
-            "NUDITY", "SEXUAL_CONTENT", "VIOLENCE", "THREATS_VIOLENCE", "SCAM", "FRAUD_SCAM", "IMPERSONATION", "IMPERSONATION", "OTHER", "OTHER");
-    private static final Map<String, String> SEVERITY = Map.of("VIOLENCE", "CRITICAL", "NUDITY", "HIGH", "HATE_SPEECH", "HIGH",
+            "NUDITY", "SEXUAL_CONTENT", "VIOLENCE", "THREATS_VIOLENCE", "SCAM", "FRAUD_SCAM", "IMPERSONATION", "IMPERSONATION", "CHILD_SAFETY", "CHILD_SAFETY", "OTHER", "OTHER");
+    private static final Map<String, String> SEVERITY = Map.of("CHILD_SAFETY", "CRITICAL", "VIOLENCE", "CRITICAL", "NUDITY", "HIGH", "HATE_SPEECH", "HIGH",
             "HARASSMENT", "HIGH", "SCAM", "HIGH", "IMPERSONATION", "MEDIUM", "SPAM", "LOW", "OTHER", "LOW");
     private static final int BATCH = 200;
 
