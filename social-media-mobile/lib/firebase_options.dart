@@ -54,7 +54,7 @@ class DefaultFirebaseOptions {
   // Play Console account); web/iOS stay on social-chat-app-e2115.
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyAGQ0Zai8CAHLvCw9M9fgmlMRVZAwha0gw',
-    appId: '1:865545763718:android:c1a2ab0f85911c84ea0a07',
+    appId: '1:865545763718:android:d24d8f8d87421b64ea0a07',
     messagingSenderId: '865545763718',
     projectId: 'revolutionmedia-fc2d9',
     storageBucket: 'revolutionmedia-fc2d9.firebasestorage.app',
